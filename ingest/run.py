@@ -1,4 +1,8 @@
-"""Ingestion entry point: ``python -m ingest.run --tickers configs/tickers.txt --years 4``."""
+"""Ingestion entry point: ``python -m ingest.run --tickers configs/tickers.txt --years 4``.
+
+Fetches 10-Ks into ``$DATA_DIR/raw/edgar``, splits them by Item into ``$DATA_DIR/parsed``
+and chunks the Items into ``$DATA_DIR/chunks``.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,9 @@ import logging
 import os
 from pathlib import Path
 
+from ingest.chunk import ChunkConfig, chunk_all
 from ingest.fetch import EdgarClient, fetch_all
+from ingest.parse import parse_all
 
 log = logging.getLogger("ingest")
 
@@ -30,13 +36,16 @@ def main(argv: list[str] | None = None) -> None:
         level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
     )
 
+    data_dir = Path(os.environ.get("DATA_DIR", "data"))
     client = EdgarClient(
-        root=Path(os.environ.get("DATA_DIR", "data")) / "raw" / "edgar",
+        root=data_dir / "raw" / "edgar",
         user_agent=os.environ.get("SEC_USER_AGENT", ""),
         max_rps=float(os.environ.get("EDGAR_MAX_RPS", "8")),
     )
     filings = fetch_all(client, read_tickers(args.tickers), args.years)
     log.info("fetched %d filings; network_calls=%d", len(filings), client.network_calls)
+    parsed = parse_all(client.root, data_dir / "parsed", filings)
+    chunk_all(parsed, data_dir / "chunks", ChunkConfig())
 
 
 if __name__ == "__main__":
