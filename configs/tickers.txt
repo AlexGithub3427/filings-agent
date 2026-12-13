@@ -1,0 +1,6 @@
+# One ticker per line. AAPL (Sep), MSFT (Jun), WMT (Jan) cover the fiscal year-ends RET-7 tests.
+AAPL
+MSFT
+WMT
+JPM
+CVX

@@ -5,7 +5,7 @@ Each feature has an ID, a target week, a priority and acceptance criteria. Tick 
 
 ## 1. Ingestion (weeks 1–2)
 
-- [ ] **ING-1 · P0 · W1 — EDGAR fetcher.** Downloads 10-Ks and XBRL company facts for a ticker list, with User-Agent, rate limiting and an on-disk cache.
+- [x] **ING-1 · P0 · W1 — EDGAR fetcher.** Downloads 10-Ks and XBRL company facts for a ticker list, with User-Agent, rate limiting and an on-disk cache.
   _Done when:_ 5 companies × 4 years fetch with no errors, and a re-run makes zero network calls.
 - [ ] **ING-2 · P0 · W1 — Section parser.** Splits each filing by Item (1, 1A, 7, 7A, 8).
   _Done when:_ Items are found in ≥ 95% of filings; failures are logged, not fatal.

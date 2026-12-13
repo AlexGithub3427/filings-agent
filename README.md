@@ -64,7 +64,7 @@ Every question is tagged with its hard cases (confusable metrics, fiscal-year tr
 ## Quickstart
 
 ```bash
-# requirements: Python 3.12, uv, make
+# requirements: Python 3.13, uv, make
 uv sync
 cp .env.example .env          # add API keys and SEC_USER_AGENT
 make ingest                   # download and parse filings (starts with 5 companies)

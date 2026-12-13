@@ -42,7 +42,7 @@ make serve                    # FastAPI + Streamlit locally
 
 ## Code conventions
 
-- Python 3.12, type hints everywhere, `ruff` for lint and format, `mypy` in strict mode on `agents/`, `retrieval/` and `evals/`.
+- Python 3.13, type hints everywhere, `ruff` for lint and format, `mypy` in strict mode on `agents/`, `retrieval/` and `evals/`.
 - Agent inputs and outputs are Pydantic models in `agents/schemas.py`. Validate every model output and allow one repair retry.
 - Prompts live in `llm/prompts/` as versioned files (`planner_v3.md`). Never edit a prompt that a recorded result depends on: create a new version.
 - System variants are YAML in `configs/`. A new component means a new config flag, not a code fork.
@@ -64,3 +64,55 @@ make serve                    # FastAPI + Streamlit locally
 3. Run `make test`, `make lint` and, if behavior changed, `make eval-fast`.
 4. Summarize: what changed, the eval delta (accuracy, recall@10, cost, latency) and any regressions by question tag.
 5. Tick the item in `FEATURES.md` only when its acceptance criteria are met.
+
+## Behavioral guidelines
+
+Guidelines to reduce common LLM coding mistakes. Where they overlap with the project rules above, the project rules win.
+
+**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
+
+### 1. Think before coding
+
+**Don't assume. Don't hide confusion. Surface tradeoffs.**
+
+Before implementing:
+- State your assumptions explicitly. If uncertain, ask.
+- If multiple interpretations exist, present them - don't pick silently.
+- If a simpler approach exists, say so. Push back when warranted.
+- If something is unclear, stop. Name what's confusing. Ask.
+- Ask before starting when the acceptance criteria are ambiguous, or the choice is hard to undo (schemas, evidence ID formats, eval dataset format, new dependencies).
+- For small, reversible choices, pick one, state the assumption in your summary, and continue.
+
+### 2. Simplicity first
+
+**Minimum code that solves the problem. Nothing speculative.**
+
+- No features beyond what was asked.
+- No abstractions for single-use code.
+- No "flexibility" or "configurability" that wasn't requested. **Exception:** every component you add (retriever stage, agent role, verifier) gets an on/off flag in `configs/`, because ablations need it.
+- No error handling for impossible scenarios.
+- If you write 200 lines and it could be 50, rewrite it.
+
+Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
+
+### 3. Surgical changes
+
+**Touch only what you must. Clean up only your own mess.**
+
+When editing existing code:
+- Don't "improve" adjacent code, comments, or formatting.
+- Don't refactor things that aren't broken.
+- Match existing style, even if you'd do it differently.
+- If you notice unrelated dead code, mention it - don't delete it.
+
+When your changes create orphans:
+- Remove imports/variables/functions that YOUR changes made unused.
+- Don't remove pre-existing dead code unless asked.
+
+The test: Every changed line should trace directly to the user's request.
+
+### 4. Goal-driven execution
+
+Turn each task into checks you can verify: the item's "Done when" criteria in FEATURES.md, a unit test, or an eval delta. For multi-step tasks, state the plan as `step → verify: check` before coding, and loop until every check passes.
+
+**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
