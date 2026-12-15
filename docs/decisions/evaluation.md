@@ -5,7 +5,9 @@
 | Feature | State | Evidence |
 | --- | --- | --- |
 | EVL-1 · Dev set v0 | Done (2026-12-15), after hand review | 50 questions in `evals/datasets/dev.jsonl`; `make check-dataset` passes; 18 tests in `tests/test_dataset.py`. |
-| EVL-2 – EVL-10 | Not started | |
+| EVL-2 | Not started | |
+| EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. |
+| EVL-4 – EVL-10 | Not started | |
 
 Dev set v0 composition:
 
@@ -75,6 +77,15 @@ _2026-12-15 · EVL-1, EVL-4 · accepted_
 **Decision:** A question may list the same evidence ID more than once with different quotes, when each quote supports a different part of the answer (dev-039: the Intelligent Cloud revenue figure and its driver, both in chunk 63). EVL-4 computes recall@10 and MRR over the set of unique gold IDs. Gold facts are drawn from passages that appear in one chunk only. When a filing repeats a sentence in several chunks, the notes name the alternatives and the question is scoped to one of them, or replaced.
 **Why:** Counting a duplicate ID twice inflates or deflates recall for a single retrieval. A gold fact that the filing repeats elsewhere penalizes a system that cites an equally correct copy.
 **Revisit when:** EVL-4 is built. If many questions need repeated passages, add an any-of form to evidence instead of picking one copy.
+
+### D-EVL-9 · Numeric grader reads the first number of the gold's kind from free text
+_2026-12-15 · EVL-3 · accepted_
+
+**Decision:** `grade_numeric(answer, gold_value, gold_unit)` takes free text (or a number in base units, for AGT-2's structured output). It grades the first number whose kind matches the gold unit: `$`/`USD` amounts for `USD` and `USD/share`; `%`, percent, percentage points or basis points for `%`; any other number for `shares` and `count`, skipping years and day-of-month numbers. Scale words and abbreviations (thousand, million, bn, M, ...) are applied. A minus sign, accounting parentheses (`$(42,012)`) or a direction word just before the number (fell by, net cash used of, a loss of, negative) make it negative, and the sign must match. Correct means within 1% of gold; a `%` answer also passes if gold rounds to it at the precision it was written.
+**Why:** AGT-1 answers are free text. Taking the first matching number, not any number, stops an answer that lists several figures from passing by accident. The sign rule keeps the units-sign tag meaningful. The precision rule exists because small percentages fail 1% on correct rounding: dev-018's own gold answer, "1.6%" for 1.625, is 1.5% off. It applies to `%` only, so "$0.4 trillion" cannot match $391 billion.
+**Rejected:** Any matching number (lenient); grading only a structured value (would block grading AGT-1); ignoring sign (misses units-sign errors); strict 1% only; an absolute 0.05-point band for `%`.
+**Known limits:** The answer must lead with its figure. A dollar figure without `$` or `USD` ("391,035 million") is not read as USD. A direction word more than a few filler words before the number is missed ("net cash used in operating activities was $42 billion" reads as positive). Basic and diluted EPS can sit inside 1% of each other (Microsoft FY2025: $13.70 vs $13.64), so the grader cannot catch that confusion on dev-002.
+**Revisit when:** AGT-2 adds a structured `value` to `Answer` (grade that instead of text), or failure analysis (EVL-9) shows parser misreads.
 
 ## Review notes for EVL-1 (resolved 2026-12-15)
 

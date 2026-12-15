@@ -1,0 +1,138 @@
+"""Graders: score a system answer against a dataset question.
+
+Numeric grader (EVL-3)
+----------------------
+``grade_numeric(answer, gold_value, gold_unit)`` reads the number from a free-text
+answer and compares it with the gold value, which the dataset stores in base units
+(D-EVL-1). Rules (D-EVL-9):
+
+- **Which number:** the first one whose kind matches the gold unit. ``$`` amounts
+  for ``USD`` and ``USD/share``; ``%``, "percent", "percentage points" or basis
+  points for ``%``; any other number for ``shares`` and ``count`` (years and the
+  day in a date are skipped). Answers must lead with the figure they claim.
+- **Units:** scale words and abbreviations (thousand, million, bn, M, ...) are
+  applied, so "$391.0 billion" and "$391,035 million" are the same number.
+- **Sign:** a minus sign, accounting parentheses ("$(42,012)") or a direction word
+  just before the number ("fell by", "net cash used of", "a loss of") make it
+  negative. The sign must match the gold value.
+- **Tolerance:** within 1% of the gold value. A ``%`` answer also passes if the
+  gold value rounds to it at the precision it was written ("1.6%" for 1.625).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+TOLERANCE = 0.01
+
+_SCALES = {
+    "thousand": 1e3,
+    "k": 1e3,
+    "million": 1e6,
+    "mn": 1e6,
+    "mm": 1e6,
+    "m": 1e6,
+    "billion": 1e9,
+    "bn": 1e9,
+    "b": 1e9,
+    "trillion": 1e12,
+    "tn": 1e12,
+    "t": 1e12,
+}
+
+_QUANTITY = re.compile(
+    r"""
+    (?<![\w.,$])
+    (?P<minus>[-−])?
+    (?P<open>\(\s*)?
+    (?P<dollar>\$|USD\s)?\s*
+    (?P<minus2>[-−])?
+    (?P<open2>\()?
+    (?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d*\.\d+|\d+)(?![\d,]*\d)
+    (?P<close>\))?
+    (?:\s*(?P<scale>(?i:thousand|million|billion|trillion)s?|bn|mn|mm|tn|[KMBT])\b)?
+    (?:\s*(?P<pct>%|(?i:percent(?:age\s+points?)?|per\s+cent|pp|pts?|points?)\b)
+      |\s*(?P<bps>(?i:basis\s+points?|bps)\b))?
+    """,
+    re.VERBOSE,
+)
+# A direction word, then only filler words, right before the number.
+_NEGATIVE_CUE = re.compile(
+    r"""(?i)\b(?:
+        fell|falls?|falling|dropped|drops?|declined?|declines|declining|
+        decreased?|decreases|decreasing|lower|down|reduced|reduction|shrank|
+        used|loss|losses|negative|outflows?|minus
+    )(?:\s+(?:by|of|about|approximately|roughly|around|nearly|almost|some|an?|net))*
+    \s*$""",
+    re.VERBOSE,
+)
+_MONTH_BEFORE = re.compile(
+    r"(?i)\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*$"
+)
+
+
+@dataclass(frozen=True)
+class Quantity:
+    value: float  # in base units: dollars, percent, or a plain count
+    kind: str  # "USD", "%" or "number"
+    decimals: int  # digits written after the decimal point
+    span: str  # the text it was read from
+
+
+@dataclass(frozen=True)
+class NumericGrade:
+    correct: bool
+    predicted: float | None  # None when the answer has no number of the gold's kind
+    span: str = ""
+
+
+def extract_quantities(text: str) -> list[Quantity]:
+    """Every number in ``text``, in order, with its kind, scale and sign applied."""
+    found = []
+    for m in _QUANTITY.finditer(text):
+        num, scale = m["num"], m["scale"]
+        before = text[: m.start()]
+        if m["dollar"]:
+            kind = "USD"
+        elif m["pct"] or m["bps"]:
+            kind = "%"
+        else:
+            kind = "number"
+            is_year = re.fullmatch(r"(19|20)\d\d", num) and not scale
+            if is_year or _MONTH_BEFORE.search(before):
+                continue
+        value = float(num.replace(",", ""))
+        if scale:
+            value *= _SCALES[scale.lower().rstrip("s")]
+        if m["bps"]:
+            value /= 100
+        parens = (m["open"] or m["open2"]) and m["close"]
+        if m["minus"] or m["minus2"] or parens or _NEGATIVE_CUE.search(before):
+            value = -value
+        decimals = len(num.partition(".")[2])
+        found.append(Quantity(value, kind, decimals, m[0].strip()))
+    return found
+
+
+def _kind_for(unit: str) -> str:
+    return {"USD": "USD", "USD/share": "USD", "%": "%"}.get(unit, "number")
+
+
+def grade_numeric(
+    answer: str | float, gold_value: float, gold_unit: str
+) -> NumericGrade:
+    """Grade ``answer`` (free text, or a number in base units) against the gold."""
+    kind = _kind_for(gold_unit)
+    q: Quantity | None
+    if isinstance(answer, int | float):
+        q = Quantity(float(answer), kind, -1, str(answer))
+    else:
+        q = next((x for x in extract_quantities(answer) if x.kind == kind), None)
+    if q is None:
+        return NumericGrade(False, None)
+    error = abs(q.value - gold_value)
+    correct = error <= TOLERANCE * abs(gold_value)
+    if not correct and q.kind == "%" and q.decimals >= 0:
+        correct = error <= 0.5 * 10**-q.decimals + 1e-9
+    return NumericGrade(correct, q.value, q.span)
