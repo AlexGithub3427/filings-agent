@@ -6,7 +6,7 @@ Guidance for Claude when working in this repository.
 
 FilingsAgent answers multi-hop questions over SEC 10-K filings with cited, verifiable answers. It's a portfolio project for AI engineering roles. **Measured improvements are the deliverable.** Every change to retrieval, prompts or agents must be justified by eval numbers, not by intuition.
 
-See `README.md` for the architecture and `FEATURES.md` for the feature checklist and current status.
+See `README.md` for the architecture and `FEATURES.md` for the feature checklist and current status. Design decisions and their reasons are in `docs/decisions/`, one file per feature category.
 
 ## Core principles
 
@@ -60,10 +60,12 @@ make serve                    # FastAPI + Streamlit locally
 ## Workflow for a task
 
 1. Pick the next unchecked item in `FEATURES.md` (or the one the user names) and read its acceptance criteria.
-2. Make a short plan, then implement it with tests.
-3. Run `make test`, `make lint` and, if behavior changed, `make eval-fast`.
-4. Summarize: what changed, the eval delta (accuracy, recall@10, cost, latency) and any regressions by question tag.
-5. Tick the item in `FEATURES.md` only when its acceptance criteria are met.
+2. Read the item's decision file in `docs/decisions/` (ingestion, retrieval, agents, evaluation, observability, demo, writeup). Follow its accepted decisions; if the task conflicts with one, raise it before coding.
+3. Make a short plan, then implement it with tests.
+4. Run `make test`, `make lint` and, if behavior changed, `make eval-fast`.
+5. Record each design decision you made in that file (format in `docs/decisions/README.md`), with eval numbers when behavior changed, and update its status table. Supersede, don't edit, an accepted decision.
+6. Summarize: what changed, the eval delta (accuracy, recall@10, cost, latency) and any regressions by question tag.
+7. Tick the item in `FEATURES.md` only when its acceptance criteria are met and its decision file is updated.
 
 ## Behavioral guidelines
 
