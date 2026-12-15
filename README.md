@@ -93,7 +93,7 @@ evals/       dev dataset, question generators, graders, judge, runner, results
 api/         FastAPI service
 ui/          Streamlit demo
 configs/     one YAML per system variant and ablation
-docs/        architecture, write-up, figures
+docs/        architecture, write-up, figures, decisions/ (design decision log per feature area)
 tests/       unit tests
 ```
 

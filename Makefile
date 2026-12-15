@@ -15,7 +15,7 @@ YEARS    ?= 4
 REPEATS  ?= 3
 SPLIT    ?= dev
 
-.PHONY: help setup test lint format ingest index eval-fast eval-test ablations api ui serve clean
+.PHONY: help setup test lint format ingest index check-dataset eval-fast eval-test ablations api ui serve clean
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -42,6 +42,9 @@ ingest: ## Download and parse filings (TICKERS=..., YEARS=...)
 
 index: ## Build BM25, vector and DuckDB indexes
 	$(RUN) python -m ingest.index
+
+check-dataset: ## Check dev-set gold evidence against the corpus (FIX=1 re-maps chunk IDs)
+	$(RUN) python -m evals.dataset evals/datasets/dev.jsonl $(if $(FIX),--fix,)
 
 eval-fast: ## Evaluate CONFIG on the dev set
 	$(RUN) python -m evals.run --split dev --config $(CONFIG)

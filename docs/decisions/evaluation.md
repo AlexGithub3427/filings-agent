@@ -1,0 +1,84 @@
+# Evaluation decisions
+
+## Status
+
+| Feature | State | Evidence |
+| --- | --- | --- |
+| EVL-1 · Dev set v0 | Done (2026-12-15), after hand review | 50 questions in `evals/datasets/dev.jsonl`; `make check-dataset` passes; 18 tests in `tests/test_dataset.py`. |
+| EVL-2 – EVL-10 | Not started | |
+
+Dev set v0 composition:
+
+| Type | Count | Hard case | Count |
+| --- | --- | --- | --- |
+| lookup | 9 | calculation | 17 |
+| cross-year | 11 | fiscal-year | 11 |
+| cross-company | 8 | confusable-metric | 9 |
+| text | 9 | units-sign | 7 |
+| mixed | 7 | restatement | 2 |
+| unanswerable | 4 | | |
+| false-premise | 2 | | |
+
+## Decisions
+
+### D-EVL-1 · Dataset format: one JSON object per line, validated by `evals/dataset.py`
+_2026-12-13 · EVL-1 · accepted_
+
+**Decision:** Fields: `id`, `question`, `answer_type` (numeric | text | abstain), `answer` (gold as a person would write it), `value` + `unit` (numeric only, base units, not millions), optional `calc`, `evidence`, `type` (exactly one), `hard` (zero or more), `notes`. Types and hard cases come from fixed vocabularies; units are `USD`, `USD/share`, `%`, `shares` or `count`. Percentage-point changes use `%`.
+**Why:** Per-tag reporting (README) needs a closed tag set. Base units make the numeric grader (EVL-3) independent of how a filing scales its tables.
+**Rejected:** Pydantic models (not installed; adding a dependency needs approval). Plain dataclasses match `ingest/`.
+**Revisit when:** AGT-2 adds Pydantic; the dataset could then share its schemas.
+
+### D-EVL-2 · Text evidence is a chunk ID plus a verbatim quote
+_2026-12-13 · EVL-1 · accepted_
+
+**Decision:** Each chunk evidence entry stores `chunk:{accession}:{n}` and a short quote from that chunk. `make check-dataset` fails if a chunk no longer contains its quote (whitespace-insensitive). `make check-dataset FIX=1` re-points the ID to the one chunk of the same filing that now holds the quote, and leaves it alone when the quote is ambiguous. It rewrites only the lines whose IDs changed, keeping every other line (field order, hand edits, line endings) byte for byte, because dev.jsonl is hand-reviewed.
+**Why:** Chunk IDs are positional (D-ING-12) and will shift when RET-1 changes the tokenizer. Quotes survive re-chunking, and EVL-4 can still compare IDs directly.
+**Rejected:** IDs only (every re-chunk means fixing gold by hand); quotes only (EVL-4 would need a resolve step on every run).
+
+### D-EVL-3 · XBRL evidence means "as first reported", with an explicit opt-in for restatements
+_2026-12-13 · EVL-1 · accepted_
+
+**Decision:** `xbrl:{ticker}:{concept}:{fy}` is the annual fact (duration of 330–380 days, or an instant) for the period ending fiscal year `fy`, taken from that year's own 10-K. That period is the latest period end among the concept's facts with `fy == fy` in company facts. An `accession` field selects a later 10-K's value for the same period instead. Concepts are bare names, searched across taxonomies.
+**Why:** Later 10-Ks restate earlier years (CLAUDE.md). Walmart's FY2023 diluted EPS is $4.27 in its FY2023 10-K and $1.42 in its FY2024 10-K after the 3-for-1 split; both versions are dev questions (dev-012, dev-013).
+**Rejected:** Matching any 10-K's value for the period (hides restatements); the `fy` field alone (a 10-K also tags prior-year comparatives with its own `fy`).
+**Revisit when:** RET-7's `retrieval/periods.py` exists; the checker should use it instead of its own period rule.
+
+### D-EVL-4 · Derived gold values are recomputed by the checker
+_2026-12-13 · EVL-1 · accepted_
+
+**Decision:** Numeric answers computed from several figures carry `calc`, a Python expression over `e0, e1, …` (the evidence values in order). The checker evaluates it with no builtins and fails if it is more than 0.5% from `value`. All 17 calculation questions use it.
+**Why:** "No arithmetic in the model" applies to gold answers too. A wrong gold value silently corrupts every eval run.
+
+### D-EVL-5 · Claude drafts dev v0; the user reviews it; the held-out set is the user's
+_2026-12-13 · EVL-1 · accepted_
+
+**Decision:** Claude wrote all 50 dev questions from the local corpus, each checked against XBRL or chunk text. EVL-1 is ticked only after a hand review. The held-out set (EVL-6) is written mostly by hand and never seen by Claude.
+**Why:** Gold quality needs a human pass, and questions written by the same model that runs the system may share its blind spots; the held-out set guards against that.
+
+### D-EVL-6 · Unanswerable questions are verified absent from the corpus
+_2026-12-13 · EVL-1 · accepted_
+
+**Decision:** Each `unanswerable` question was checked by searching every chunk of the relevant company for the fact (for example, Azure revenue in dollars and iPhone unit sales). `false-premise` questions cite the evidence that contradicts the premise.
+When the fact is public outside 10-Ks (earnings releases, calls, press), the question names the 10-K as its source ("According to its fiscal 2025 10-K, …"), so a model that knows the outside figure isn't marked wrong for a true answer. dev-045 is the case: Microsoft first gave Azure revenue in dollars (over $75 billion) in its FY2025 Q4 earnings release, but none of its 10-Ks does.
+**Why:** An "unanswerable" question that the filings actually answer turns correct answers into scored errors, and so does one that only the outside world answers.
+
+### D-EVL-7 · Dev set size is 50, per FEATURES.md
+_2026-12-13 · EVL-1 · revisit_
+
+**Decision:** 50 questions, not the README's 60. Abstention questions are 6 (12%), short of the README's ~15%.
+**Revisit when:** EVL-5 adds templated XBRL questions; add 2 or more abstention questions and reconcile the README.
+
+### D-EVL-8 · Gold evidence is scored as a set of unique IDs, and each fact has one gold chunk
+_2026-12-15 · EVL-1, EVL-4 · accepted_
+
+**Decision:** A question may list the same evidence ID more than once with different quotes, when each quote supports a different part of the answer (dev-039: the Intelligent Cloud revenue figure and its driver, both in chunk 63). EVL-4 computes recall@10 and MRR over the set of unique gold IDs. Gold facts are drawn from passages that appear in one chunk only. When a filing repeats a sentence in several chunks, the notes name the alternatives and the question is scoped to one of them, or replaced.
+**Why:** Counting a duplicate ID twice inflates or deflates recall for a single retrieval. A gold fact that the filing repeats elsewhere penalizes a system that cites an equally correct copy.
+**Revisit when:** EVL-4 is built. If many questions need repeated passages, add an any-of form to evidence instead of picking one copy.
+
+## Review notes for EVL-1 (resolved 2026-12-15)
+
+- dev-032: confirmed. The 2024 10-K states that the Corporate & Investment Bank and Commercial Banking were combined into the Commercial & Investment Bank, effective Q2 2024. That chunk is now gold evidence, since the 2025 10-K only lists three segments.
+- dev-037: replaced. The installed-base sentence appeared in both Item 1 and Item 1A, and the question gave the answer away. The new question asks why Greater China sales fell in fiscal 2023, which the filing answers in one chunk.
+- dev-039: kept as is; the duplicate ID is handled by D-EVL-8.
+- dev-009, dev-013, dev-025, dev-034, dev-043, dev-045: revised in hand review; facts in their notes verified against the filings.
