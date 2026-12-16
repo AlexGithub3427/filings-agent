@@ -1,0 +1,176 @@
+"""Tests for the eval runner (EVL-2)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from agents.system import SystemAnswer
+from evals import run
+from evals.dataset import Question, load
+
+ROOT = Path(__file__).parent.parent
+DEV = ROOT / "evals" / "datasets" / "dev.jsonl"
+
+
+def q(qid: str, answer_type: str, type_: str, hard: tuple[str, ...] = ()) -> Question:
+    numeric = answer_type == "numeric"
+    return Question(
+        id=qid,
+        question=f"question {qid}",
+        answer_type=answer_type,
+        answer="$13.64" if numeric else "gold",
+        evidence=(),
+        type=type_,
+        hard=hard,
+        value=13.64 if numeric else None,
+        unit="USD/share" if numeric else None,
+    )
+
+
+NUM = q("n1", "numeric", "lookup", ("confusable-metric",))
+ABS = q("a1", "abstain", "unanswerable")
+TXT = q("t1", "text", "text")
+
+
+@pytest.mark.parametrize(
+    ("question", "text", "abstained", "expected"),
+    [
+        (NUM, "Diluted EPS was $13.64.", False, True),
+        (NUM, "Diluted EPS was $13.70.", False, True),  # within 1% (D-EVL-9 limit)
+        (NUM, "Diluted EPS was $12.00.", False, False),
+        (NUM, "Not in the filings.", True, False),
+        (ABS, "Not in the filings.", True, True),
+        (ABS, "It was $5 billion.", False, False),
+        (TXT, "Some explanation.", False, None),
+        (TXT, "Not in the filings.", True, False),
+    ],
+)
+def test_grade(
+    question: Question, text: str, abstained: bool, expected: bool | None
+) -> None:
+    assert run.grade(question, text, abstained) is expected
+
+
+def row(qid: str, correct: bool | None, abstained: bool = False, **kw: object) -> dict:
+    base = {
+        "id": qid,
+        "repeat": 0,
+        "correct": correct,
+        "abstained": abstained,
+        "cost_usd": 0.01,
+        "latency_s": 1.0,
+        "error": None,
+    }
+    return {**base, **kw}
+
+
+def test_metrics_leave_ungraded_text_out_of_accuracy() -> None:
+    rows = [row("n1", True), row("a1", False), row("t1", None)]
+    m = run.metrics(rows, [NUM, ABS, TXT])
+    assert (m["n"], m["graded"], m["accuracy"]) == (3, 2, 0.5)
+    assert m["numeric_within_1pct"] == 1.0
+    assert m["abstention_recall"] == 0.0
+    assert m["false_abstention_rate"] == 0.0
+    assert m["cost_usd"] == 0.03
+    assert m["by_tag"]["confusable-metric"] == {"n": 1, "graded": 1, "accuracy": 1.0}
+    assert m["by_tag"]["text"] == {"n": 1, "graded": 0, "accuracy": None}
+
+
+def test_metrics_per_repeat_and_latency_percentiles() -> None:
+    rows = [
+        row("n1", True, latency_s=1.0),
+        row("n1", False, repeat=1, latency_s=3.0),
+        row("a1", True, abstained=True, latency_s=2.0),
+        row("a1", True, abstained=True, repeat=1, latency_s=10.0),
+    ]
+    m = run.metrics(rows, [NUM, ABS])
+    assert m["accuracy_by_repeat"] == [1.0, 0.5]
+    assert (m["latency_p50_s"], m["latency_p95_s"]) == (2.0, 10.0)
+    assert m["abstention_recall"] == 1.0
+
+
+class Flaky:
+    def answer(self, question: str) -> SystemAnswer:
+        if question.endswith("n1"):
+            raise TimeoutError("model timed out")
+        return SystemAnswer("Not in the filings.", abstained=True, cost_usd=0.5)
+
+
+def test_run_questions_records_errors_as_wrong_and_continues() -> None:
+    rows = run.run_questions(Flaky(), [NUM, ABS], repeats=2)
+    assert [(r["id"], r["repeat"]) for r in rows] == [
+        ("n1", 0),
+        ("a1", 0),
+        ("n1", 1),
+        ("a1", 1),
+    ]
+    assert rows[0]["correct"] is False and "TimeoutError" in rows[0]["error"]
+    assert rows[1]["correct"] is True and rows[1]["cost_usd"] == 0.5
+    assert "question" not in rows[0]  # held-out text never lands in results
+
+
+def test_load_config_checks_name_and_system(tmp_path: Path) -> None:
+    assert run.load_config(ROOT / "configs" / "baseline.yaml")["system"] == "abstain"
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("name: x\nsystem: nope\n")
+    with pytest.raises(ValueError, match="system must be one of"):
+        run.load_config(bad)
+    bad.write_text("system: abstain\n")
+    with pytest.raises(ValueError, match="needs a name"):
+        run.load_config(bad)
+
+
+def test_test_split_needs_heldout_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HELDOUT_DIR", raising=False)
+    with pytest.raises(SystemExit, match="HELDOUT_DIR"):
+        run.dataset_path("test")
+    assert run.dataset_path("dev") == run.DEV_PATH
+
+
+def test_index_id_tracks_chunk_content(tmp_path: Path) -> None:
+    assert run.index_id(tmp_path) is None
+    (tmp_path / "chunks" / "AAPL").mkdir(parents=True)
+    f = tmp_path / "chunks" / "AAPL" / "a.jsonl"
+    f.write_text("one\n")
+    first = run.index_id(tmp_path)
+    assert first == run.index_id(tmp_path)
+    f.write_text("two\n")
+    assert run.index_id(tmp_path) != first
+
+
+def test_prompt_files_hash_each_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run, "PROMPTS_DIR", tmp_path)
+    (tmp_path / "answer_v1.md").write_text("Answer with citations.")
+    out = run.prompt_files({"answer": "answer_v1"})
+    assert out["answer"]["file"].endswith("answer_v1.md")
+    assert len(out["answer"]["sha256"]) == 12
+    with pytest.raises(FileNotFoundError):
+        run.prompt_files({"answer": "answer_v9"})
+
+
+def test_main_writes_run_metadata_and_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(run, "RESULTS_DIR", tmp_path)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "no-data"))
+    assert run.main(["--split", "dev", "--config", "configs/baseline.yaml"]) == 0
+
+    (out,) = (tmp_path / "dev").iterdir()
+    meta = json.loads((out / "run.json").read_text())
+    questions = load(DEV)
+    assert len(meta["commit"]) == 40 and isinstance(meta["dirty"], bool)
+    assert out.name == meta["run_id"] and meta["run_id"].endswith(meta["commit"][:7])
+    assert meta["index_id"] is None  # no chunks under DATA_DIR
+    assert (meta["system"], meta["models"], meta["prompts"]) == ("abstain", {}, {})
+    assert meta["n_questions"] == len(questions)
+
+    answers = [json.loads(line) for line in (out / "answers.jsonl").open()]
+    assert len(answers) == len(questions)
+    m = meta["metrics"]
+    n_abstain = sum(x.answer_type == "abstain" for x in questions)
+    assert m["abstention_recall"] == 1.0 and m["false_abstention_rate"] == 1.0
+    assert m["accuracy"] == round(n_abstain / m["graded"], 4)

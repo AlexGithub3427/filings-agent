@@ -1,0 +1,262 @@
+"""Eval runner (EVL-2): run one system config on a dataset split and record the run.
+
+    python -m evals.run --split dev --config configs/baseline.yaml [--repeats N]
+
+Each run writes ``evals/results/{split}/{run_id}/``:
+
+- ``run.json``: commit SHA and dirty flag, index ID, the config, models, prompt
+  files with their hashes, dataset hash, and metrics overall and by tag.
+- ``answers.jsonl``: one graded row per question per repeat. Rows carry question
+  IDs only, never question text, so held-out questions never enter the repo.
+
+Grading: numeric answers use the numeric grader (EVL-3); abstain questions are
+correct when the system abstains. Text answers stay ungraded (``correct: null``)
+until the LLM judge (EVL-7) exists, and are left out of accuracy.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from agents.system import AlwaysAbstain, System, SystemAnswer
+from evals.dataset import Question, load
+from evals.graders import grade_numeric
+
+SYSTEMS: dict[str, Callable[[dict[str, Any]], System]] = {"abstain": AlwaysAbstain}
+DEV_PATH = Path("evals/datasets/dev.jsonl")
+PROMPTS_DIR = Path("llm/prompts")
+RESULTS_DIR = Path("evals/results")
+
+
+def dataset_path(split: str) -> Path:
+    if split == "dev":
+        return DEV_PATH
+    heldout = os.environ.get("HELDOUT_DIR")
+    if not heldout:
+        raise SystemExit("HELDOUT_DIR is not set")
+    return Path(heldout) / f"{split}.jsonl"
+
+
+def load_config(path: Path) -> dict[str, Any]:
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict) or not config.get("name"):
+        raise ValueError(f"{path}: config needs a name")
+    if config.get("system") not in SYSTEMS:
+        raise ValueError(f"{path}: system must be one of {sorted(SYSTEMS)}")
+    return config
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:12]
+
+
+def git_state() -> tuple[str, bool]:
+    """HEAD's SHA, and whether the tree has changes outside ``evals/results``."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    dirty = git("status", "--porcelain", "--", ".", ":!evals/results")
+    return git("rev-parse", "HEAD"), bool(dirty)
+
+
+def index_id(data_dir: Path) -> str | None:
+    """Hash of every chunk file's path and bytes; stands in until ING-6 build IDs."""
+    chunks = data_dir / "chunks"
+    if not chunks.is_dir():
+        return None
+    h = hashlib.sha256()
+    for f in sorted(p for p in chunks.rglob("*") if p.is_file()):
+        h.update(f.relative_to(chunks).as_posix().encode() + b"\0")
+        h.update(f.read_bytes())
+    return h.hexdigest()[:12]
+
+
+def prompt_files(prompts: dict[str, str]) -> dict[str, dict[str, str]]:
+    """``{role: "answer_v1"}`` to each prompt's file and content hash."""
+    out = {}
+    for role, version in prompts.items():
+        path = PROMPTS_DIR / f"{version}.md"
+        out[role] = {"file": path.as_posix(), "sha256": sha256(path.read_bytes())}
+    return out
+
+
+def grade(q: Question, text: str, abstained: bool) -> bool | None:
+    if q.answer_type == "abstain":
+        return abstained
+    if abstained:
+        return False
+    if q.answer_type == "numeric":
+        assert q.value is not None and q.unit is not None
+        return grade_numeric(text, q.value, q.unit).correct
+    return None  # text: needs the LLM judge (EVL-7)
+
+
+def run_questions(
+    system: System, questions: list[Question], repeats: int
+) -> list[dict[str, Any]]:
+    rows = []
+    for repeat in range(repeats):
+        for q in questions:
+            start = time.perf_counter()
+            error = None
+            try:
+                a = system.answer(q.question)
+            except Exception as err:  # noqa: BLE001  one failure must not end the run
+                a, error = SystemAnswer(""), repr(err)
+            latency = round(time.perf_counter() - start, 3)
+            correct = False if error else grade(q, a.text, a.abstained)
+            rows.append(
+                {
+                    "id": q.id,
+                    "repeat": repeat,
+                    "answer": a.text,
+                    "abstained": a.abstained,
+                    "evidence_ids": a.evidence_ids,
+                    "correct": correct,
+                    "cost_usd": a.cost_usd,
+                    "latency_s": latency,
+                    "error": error,
+                }
+            )
+    return rows
+
+
+def _rate(hits: int, n: int) -> float | None:
+    return round(hits / n, 4) if n else None
+
+
+def _percentile(values: list[float], p: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(math.ceil(p * len(ordered)) - 1, 0)]
+
+
+def _accuracy(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    graded = [r["correct"] for r in rows if r["correct"] is not None]
+    return {
+        "n": len(rows),
+        "graded": len(graded),
+        "accuracy": _rate(sum(graded), len(graded)),
+    }
+
+
+def metrics(rows: list[dict[str, Any]], questions: list[Question]) -> dict[str, Any]:
+    by_id = {q.id: q for q in questions}
+    numeric = [r for r in rows if by_id[r["id"]].answer_type == "numeric"]
+    abstain = [r for r in rows if by_id[r["id"]].answer_type == "abstain"]
+    answerable = [r for r in rows if by_id[r["id"]].answer_type != "abstain"]
+    tags = sorted({t for q in questions for t in (q.type, *q.hard)})
+    repeats = sorted({r["repeat"] for r in rows})
+    cost = sum(r["cost_usd"] for r in rows)
+    latencies = [r["latency_s"] for r in rows]
+    return {
+        **_accuracy(rows),
+        "accuracy_by_repeat": [
+            _accuracy([r for r in rows if r["repeat"] == k])["accuracy"]
+            for k in repeats
+        ],
+        "numeric_within_1pct": _rate(sum(r["correct"] for r in numeric), len(numeric)),
+        "abstention_recall": _rate(sum(r["abstained"] for r in abstain), len(abstain)),
+        "false_abstention_rate": _rate(
+            sum(r["abstained"] for r in answerable), len(answerable)
+        ),
+        "errors": sum(r["error"] is not None for r in rows),
+        "cost_usd": round(cost, 6),
+        "cost_per_query_usd": round(cost / len(rows), 6) if rows else None,
+        "latency_p50_s": _percentile(latencies, 0.5),
+        "latency_p95_s": _percentile(latencies, 0.95),
+        "by_tag": {
+            t: _accuracy(
+                [r for r in rows if t in (by_id[r["id"]].type, *by_id[r["id"]].hard)]
+            )
+            for t in tags
+        },
+    }
+
+
+def summary(run: dict[str, Any]) -> str:
+    m = run["metrics"]
+    lines = [
+        f"run {run['run_id']}  ({run['n_questions']} questions x {run['repeats']})",
+        f"  accuracy {m['accuracy']}  ({m['graded']} graded of {m['n']})",
+        f"  numeric within 1% {m['numeric_within_1pct']}",
+        (
+            f"  abstention recall {m['abstention_recall']}"
+            f"  false abstention {m['false_abstention_rate']}"
+        ),
+        (
+            f"  cost ${m['cost_usd']}  latency p50 {m['latency_p50_s']}s"
+            f"  p95 {m['latency_p95_s']}s  errors {m['errors']}"
+        ),
+    ]
+    for tag, t in m["by_tag"].items():
+        lines.append(f"    {tag:<18} {t['accuracy']}  ({t['graded']}/{t['n']})")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run one config on a dataset split.")
+    parser.add_argument("--split", choices=["dev", "test"], default="dev")
+    parser.add_argument("--config", type=Path, default=Path("configs/baseline.yaml"))
+    parser.add_argument("--repeats", type=int, default=1)
+    args = parser.parse_args(argv)
+
+    config = load_config(args.config)
+    data = dataset_path(args.split)
+    questions = load(data)
+    commit, dirty = git_state()
+    started = datetime.now(UTC)
+    run_id = f"{started:%Y%m%dT%H%M%SZ}_{config['name']}_{commit[:7]}"
+    if dirty:
+        print("warning: uncommitted changes; this run is not reproducible from its SHA")
+
+    system = SYSTEMS[config["system"]](config)
+    rows = run_questions(system, questions, args.repeats)
+    run = {
+        "run_id": run_id,
+        "split": args.split,
+        "started_at": started.isoformat(timespec="seconds"),
+        "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "commit": commit,
+        "dirty": dirty,
+        "index_id": index_id(Path(os.environ.get("DATA_DIR", "data"))),
+        "config_file": args.config.as_posix(),
+        "config": config,
+        "system": config["system"],
+        "models": config.get("models") or {},
+        "prompts": prompt_files(config.get("prompts") or {}),
+        "dataset_sha256": sha256(data.read_bytes()),
+        "n_questions": len(questions),
+        "repeats": args.repeats,
+        "metrics": metrics(rows, questions),
+    }
+    out = RESULTS_DIR / args.split / run_id
+    out.mkdir(parents=True)
+    (out / "run.json").write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
+    (out / "answers.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
+    )
+    print(summary(run))
+    print(f"wrote {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

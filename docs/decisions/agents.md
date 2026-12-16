@@ -2,7 +2,7 @@
 
 ## Status
 
-Nothing built. `agents/baseline.py` and `agents/schemas.py` are empty stubs, and `llm/prompts/answer_v1.md` is empty. AGT-1 to AGT-8 are not started.
+Nothing built. `agents/system.py` holds the eval runner's system interface and an always-abstain stub (D-EVL-10). `agents/baseline.py` and `agents/schemas.py` are empty stubs, and `llm/prompts/answer_v1.md` is empty. AGT-1 to AGT-8 are not started.
 
 ## Standing decisions (set at project setup)
 

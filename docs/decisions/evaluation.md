@@ -5,7 +5,7 @@
 | Feature | State | Evidence |
 | --- | --- | --- |
 | EVL-1 · Dev set v0 | Done (2026-12-15), after hand review | 50 questions in `evals/datasets/dev.jsonl`; `make check-dataset` passes; 18 tests in `tests/test_dataset.py`. |
-| EVL-2 | Not started | |
+| EVL-2 · Eval runner | Done (2026-12-15) | `evals/run.py`, `agents/system.py`; 16 tests in `tests/test_run.py`; `make eval-fast` runs the abstain floor (accuracy 0.12, abstention recall 1.0). |
 | EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. |
 | EVL-4 – EVL-10 | Not started | |
 
@@ -86,6 +86,36 @@ _2026-12-15 · EVL-3 · accepted_
 **Rejected:** Any matching number (lenient); grading only a structured value (would block grading AGT-1); ignoring sign (misses units-sign errors); strict 1% only; an absolute 0.05-point band for `%`.
 **Known limits:** The answer must lead with its figure. A dollar figure without `$` or `USD` ("391,035 million") is not read as USD. A direction word more than a few filler words before the number is missed ("net cash used in operating activities was $42 billion" reads as positive). Basic and diluted EPS can sit inside 1% of each other (Microsoft FY2025: $13.70 vs $13.64), so the grader cannot catch that confusion on dev-002.
 **Revisit when:** AGT-2 adds a structured `value` to `Answer` (grade that instead of text), or failure analysis (EVL-9) shows parser misreads.
+
+### D-EVL-10 · Systems plug into the runner through a config key and one method
+_2026-12-15 · EVL-2 · accepted_
+
+**Decision:** A config's `system` names an entry in `evals.run.SYSTEMS`, a constructor that takes the parsed config. A system implements `answer(question) -> SystemAnswer` (`text`, `abstained`, `evidence_ids`, `cost_usd`), defined in `agents/system.py`. Until AGT-1 exists, `configs/baseline.yaml` runs `abstain`, a no-LLM stub that always abstains. That makes it the floor every system must beat. If a system raises on one question, the runner records the error, scores the question wrong and continues.
+**Why:** EVL-2 comes before any real system. A stub runs the whole pipeline (config, grading, metadata, results) today. "A new component means a new config flag, not a code fork": AGT-1 and later agents only add a registry entry.
+**Rejected:** Building AGT-1 first (it would block the eval harness on the LLM client and the index); dotted import paths in configs (more flexible than needed).
+**Revisit when:** AGT-2 adds Pydantic `Answer`; `SystemAnswer` should become it, or be built from it.
+
+### D-EVL-11 · Abstain questions grade on the abstain flag; text answers wait for the judge
+_2026-12-15 · EVL-2 · accepted_
+
+**Decision:** An `abstain` question is correct when the system abstains. A numeric question is wrong if the system abstains, and otherwise goes to the numeric grader (D-EVL-9). A text question is wrong if the system abstains, and otherwise is `correct: null` and left out of accuracy until EVL-7. The run also reports numeric within 1%, abstention recall, false abstention rate, error count, cost and p50/p95 latency, overall and by every `type` and `hard` tag.
+**Why:** Accuracy must not count ungraded answers as right or wrong. With the abstain flag, abstention recall (AGT-7's 80% target) doesn't depend on parsing phrasing.
+**Rejected:** Detecting abstention from the answer text ("not in the filings"): it's brittle, and every system already knows when it abstains.
+**Revisit when:** EVL-7 grades text answers.
+
+### D-EVL-12 · One results directory per run, holding question IDs only
+_2026-12-15 · EVL-2 · accepted_
+
+**Decision:** Each run writes `evals/results/{split}/{UTC time}_{config name}_{sha7}/` with `run.json` and `answers.jsonl`. `run.json` holds the commit SHA, a dirty flag, the index ID, the config file and its full contents, the models (from the config), each prompt's file and SHA-256, the dataset's SHA-256, the repeat count and the metrics. `answers.jsonl` has one row per question per repeat: ID, answer, abstained, evidence IDs, correct, cost, latency and error. Rows never hold question text or gold answers, and `run.json` doesn't record the dataset path. The dirty flag ignores `evals/results/` itself, and a dirty run prints a warning but still runs.
+**Why:** Per-question rows are what EVL-8 (mean ± spread) and EVL-9 (failure taxonomy) need. Holding IDs only keeps the hard rule that held-out questions never enter the repo, even when `make eval-test` writes results. Prompt and dataset hashes catch a prompt or gold edit that the version names alone would hide.
+**Rejected:** One JSON file per run (large and awkward to diff); refusing dirty runs (blocks quick iteration; the flag is enough to spot them).
+
+### D-EVL-13 · Index ID is a hash of `data/chunks` until ING-6
+_2026-12-15 · EVL-2, ING-6 · revisit_
+
+**Decision:** `index_id` is the first 12 hex digits of a SHA-256 over every file under `$DATA_DIR/chunks` (relative path and bytes, in sorted order), or null if there are no chunks. The held-out split is read from `$HELDOUT_DIR/test.jsonl`.
+**Why:** No index exists yet, and gold chunk IDs depend on the chunking (D-ING-12), so a run must be tied to the chunk set it ran against.
+**Revisit when:** ING-6 gives every index build an ID; record that ID instead. EVL-6 may also fix a different held-out file name.
 
 ## Review notes for EVL-1 (resolved 2026-12-15)
 

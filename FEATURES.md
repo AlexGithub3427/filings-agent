@@ -48,7 +48,7 @@ Each feature has an ID, a target week, a priority and acceptance criteria. Tick 
 ## 4. Evaluation (weeks 1–5, continuous)
 
 - [x] **EVL-1 · P0 · W1 — Dev set v0.** 50 questions with tags (type and hard cases), gold answers and gold evidence IDs.
-- [ ] **EVL-2 · P0 · W1 — Eval runner.** `make eval-fast` runs any config and writes results with commit SHA, index ID, models and prompts.
+- [x] **EVL-2 · P0 · W1 — Eval runner.** `make eval-fast` runs any config and writes results with commit SHA, index ID, models and prompts.
 - [x] **EVL-3 · P0 · W1 — Numeric grader.** Within 1%, with units normalized.
 - [ ] **EVL-4 · P0 · W2 — Retrieval metrics.** Recall@10 and MRR against gold evidence.
 - [ ] **EVL-5 · P0 · W2–3 — XBRL question generator.** Templated questions, capped at 30% of the dataset; 20 spot-checked by hand.

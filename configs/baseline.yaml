@@ -1,0 +1,7 @@
+# Default system variant. `make eval-fast` runs this unless CONFIG=... is given.
+# system: a key of evals.run.SYSTEMS. "abstain" is the no-LLM floor until AGT-1.
+# models: {role: model ID}. prompts: {role: version}, read from llm/prompts/{version}.md.
+name: baseline
+system: abstain
+models: {}
+prompts: {}
