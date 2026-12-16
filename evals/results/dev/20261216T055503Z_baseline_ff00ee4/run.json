@@ -1,0 +1,100 @@
+{
+  "run_id": "20261216T055503Z_baseline_ff00ee4",
+  "split": "dev",
+  "started_at": "2026-12-16T05:55:03+00:00",
+  "finished_at": "2026-12-16T05:55:03+00:00",
+  "commit": "ff00ee4f9a327fa8291155bde4d24df9b949ecc9",
+  "dirty": false,
+  "index_id": "bd65ed107cd7",
+  "config_file": "configs/baseline.yaml",
+  "config": {
+    "name": "baseline",
+    "system": "abstain",
+    "models": {},
+    "prompts": {}
+  },
+  "system": "abstain",
+  "models": {},
+  "prompts": {},
+  "dataset_sha256": "db0ee5ac2887",
+  "n_questions": 50,
+  "repeats": 1,
+  "metrics": {
+    "n": 50,
+    "graded": 50,
+    "accuracy": 0.12,
+    "accuracy_by_repeat": [
+      0.12
+    ],
+    "numeric_within_1pct": 0.0,
+    "abstention_recall": 1.0,
+    "false_abstention_rate": 1.0,
+    "errors": 0,
+    "cost_usd": 0.0,
+    "cost_per_query_usd": 0.0,
+    "latency_p50_s": 0.0,
+    "latency_p95_s": 0.0,
+    "by_tag": {
+      "calculation": {
+        "n": 17,
+        "graded": 17,
+        "accuracy": 0.0
+      },
+      "confusable-metric": {
+        "n": 11,
+        "graded": 11,
+        "accuracy": 0.0909
+      },
+      "cross-company": {
+        "n": 8,
+        "graded": 8,
+        "accuracy": 0.0
+      },
+      "cross-year": {
+        "n": 11,
+        "graded": 11,
+        "accuracy": 0.0
+      },
+      "false-premise": {
+        "n": 2,
+        "graded": 2,
+        "accuracy": 1.0
+      },
+      "fiscal-year": {
+        "n": 11,
+        "graded": 11,
+        "accuracy": 0.0909
+      },
+      "lookup": {
+        "n": 9,
+        "graded": 9,
+        "accuracy": 0.0
+      },
+      "mixed": {
+        "n": 7,
+        "graded": 7,
+        "accuracy": 0.0
+      },
+      "restatement": {
+        "n": 2,
+        "graded": 2,
+        "accuracy": 0.0
+      },
+      "text": {
+        "n": 9,
+        "graded": 9,
+        "accuracy": 0.0
+      },
+      "unanswerable": {
+        "n": 4,
+        "graded": 4,
+        "accuracy": 1.0
+      },
+      "units-sign": {
+        "n": 7,
+        "graded": 7,
+        "accuracy": 0.1429
+      }
+    }
+  }
+}
