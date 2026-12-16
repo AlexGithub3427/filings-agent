@@ -4,10 +4,24 @@
 
 | Feature | State | Evidence |
 | --- | --- | --- |
-| AGT-1 · Single-shot RAG baseline | Built (2026-12-15), not yet evaluated | `agents/baseline.py`, `llm/prompts/answer_v1.md`, `configs/baseline.yaml`; 7 tests in `tests/test_baseline.py`. Waiting for API credentials to run `make eval-fast`. |
+| AGT-1 · Single-shot RAG baseline | Done (2026-12-16) | `agents/baseline.py`, `llm/prompts/answer_v1.md`, `configs/baseline.yaml`; 7 tests in `tests/test_baseline.py`. Dev run `20261216T060909Z_rag-bm25_de418fb`: see below. |
 | AGT-2 – AGT-8 | Not started | `agents/schemas.py` is an empty stub. |
 
 `agents/system.py` holds the eval runner's system interface and the always-abstain floor (D-EVL-10), now run with `configs/abstain.yaml`.
+
+AGT-1 dev results (run `20261216T060909Z_rag-bm25_de418fb`, 50 questions × 1), against the always-abstain floor (`20261216T055503Z_baseline_ff00ee4`):
+
+| Metric | Abstain floor | AGT-1 |
+| --- | --- | --- |
+| Accuracy (graded) | 0.12 (6/50) | 0.488 (20/41; the 9 text answers await EVL-7) |
+| Numeric within 1% | 0.0 | 0.40 (14/35) |
+| Abstention recall | 1.0 | 1.0 (6/6) |
+| False abstention rate | 1.0 | 0.25 (11/44) |
+| Cost per query | $0 | $0.024 ($1.21 per run) |
+| Latency p50 / p95 | 0 s | 1.9 s / 3.5 s |
+
+By tag: lookup 0.78, mixed 0.71, confusable-metric 0.64, fiscal-year 0.50, units-sign 0.29, cross-year 0.18, calculation 0.0 (expected, D-AGT-7), cross-company 0.0; restatement, unanswerable and false-premise 1.0 (small n).
+Of the 21 graded misses: 11 abstentions on answerable questions, 7 "Calculation required" answers, 3 wrong answers. One of those three (dev-004) is a grader false negative: the answer gives JPMorgan's $(42,012) million as "net cash used", but the direction word sits too far before the number (a known limit of D-EVL-9). Without it, numeric within 1% would be 15/35.
 
 ## Standing decisions (set at project setup)
 

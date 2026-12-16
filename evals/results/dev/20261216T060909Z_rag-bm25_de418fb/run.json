@@ -1,0 +1,116 @@
+{
+  "run_id": "20261216T060909Z_rag-bm25_de418fb",
+  "split": "dev",
+  "started_at": "2026-12-16T06:09:09+00:00",
+  "finished_at": "2026-12-16T06:10:50+00:00",
+  "commit": "de418fb07618a04a9e14dd851dd64e11c8a5cefb",
+  "dirty": false,
+  "index_id": "bd65ed107cd7",
+  "config_file": "configs/baseline.yaml",
+  "config": {
+    "name": "rag-bm25",
+    "system": "rag",
+    "retrieval": {
+      "method": "bm25",
+      "top_k": 10
+    },
+    "models": {
+      "answer": "claude-sonnet-5-5"
+    },
+    "effort": "medium",
+    "prompts": {
+      "answer": "answer_v1"
+    }
+  },
+  "system": "rag",
+  "models": {
+    "answer": "claude-sonnet-5-5"
+  },
+  "prompts": {
+    "answer": {
+      "file": "llm/prompts/answer_v1.md",
+      "sha256": "1a7697df99d0"
+    }
+  },
+  "dataset_sha256": "db0ee5ac2887",
+  "n_questions": 50,
+  "repeats": 1,
+  "metrics": {
+    "n": 50,
+    "graded": 41,
+    "accuracy": 0.4878,
+    "accuracy_by_repeat": [
+      0.4878
+    ],
+    "numeric_within_1pct": 0.4,
+    "abstention_recall": 1.0,
+    "false_abstention_rate": 0.25,
+    "errors": 0,
+    "cost_usd": 1.20948,
+    "cost_per_query_usd": 0.02419,
+    "latency_p50_s": 1.862,
+    "latency_p95_s": 3.525,
+    "by_tag": {
+      "calculation": {
+        "n": 17,
+        "graded": 17,
+        "accuracy": 0.0
+      },
+      "confusable-metric": {
+        "n": 11,
+        "graded": 11,
+        "accuracy": 0.6364
+      },
+      "cross-company": {
+        "n": 8,
+        "graded": 8,
+        "accuracy": 0.0
+      },
+      "cross-year": {
+        "n": 11,
+        "graded": 11,
+        "accuracy": 0.1818
+      },
+      "false-premise": {
+        "n": 2,
+        "graded": 2,
+        "accuracy": 1.0
+      },
+      "fiscal-year": {
+        "n": 11,
+        "graded": 10,
+        "accuracy": 0.5
+      },
+      "lookup": {
+        "n": 9,
+        "graded": 9,
+        "accuracy": 0.7778
+      },
+      "mixed": {
+        "n": 7,
+        "graded": 7,
+        "accuracy": 0.7143
+      },
+      "restatement": {
+        "n": 2,
+        "graded": 2,
+        "accuracy": 1.0
+      },
+      "text": {
+        "n": 9,
+        "graded": 0,
+        "accuracy": null
+      },
+      "unanswerable": {
+        "n": 4,
+        "graded": 4,
+        "accuracy": 1.0
+      },
+      "units-sign": {
+        "n": 7,
+        "graded": 7,
+        "accuracy": 0.2857
+      }
+    }
+  }
+}
