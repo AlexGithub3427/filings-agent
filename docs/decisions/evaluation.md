@@ -117,6 +117,12 @@ _2026-12-15 · EVL-2, ING-6 · revisit_
 **Why:** No index exists yet, and gold chunk IDs depend on the chunking (D-ING-12), so a run must be tied to the chunk set it ran against.
 **Revisit when:** ING-6 gives every index build an ID; record that ID instead. EVL-6 may also fix a different held-out file name.
 
+### D-EVL-14 · Errors that would hit every question stop the run
+_2026-12-15 · EVL-2, OBS-1 · accepted_
+
+**Decision:** `FatalLLMError` (no credentials, a permission error, an unknown model, the spend cap) propagates out of the runner, and no results are written. Any other error on a question is still recorded and scored wrong (D-EVL-10). The always-abstain floor moved to `configs/abstain.yaml`; `configs/baseline.yaml` now runs AGT-1.
+**Why:** Without this, a missing API key would write a complete-looking run of 50 errors, and hitting the spend cap halfway would record a half-scored run as a result.
+
 ## Review notes for EVL-1 (resolved 2026-12-15)
 
 - dev-032: confirmed. The 2024 10-K states that the Corporate & Investment Bank and Commercial Banking were combined into the Commercial & Investment Bank, effective Q2 2024. That chunk is now gold evidence, since the 2025 10-K only lists three segments.

@@ -31,11 +31,16 @@ from typing import Any
 
 import yaml
 
+from agents.baseline import RagBaseline
 from agents.system import AlwaysAbstain, System, SystemAnswer
 from evals.dataset import Question, load
 from evals.graders import grade_numeric
+from llm.client import FatalLLMError
 
-SYSTEMS: dict[str, Callable[[dict[str, Any]], System]] = {"abstain": AlwaysAbstain}
+SYSTEMS: dict[str, Callable[[dict[str, Any]], System]] = {
+    "abstain": AlwaysAbstain,
+    "rag": RagBaseline,
+}
 DEV_PATH = Path("evals/datasets/dev.jsonl")
 PROMPTS_DIR = Path("llm/prompts")
 RESULTS_DIR = Path("evals/results")
@@ -117,6 +122,8 @@ def run_questions(
             error = None
             try:
                 a = system.answer(q.question)
+            except FatalLLMError:
+                raise
             except Exception as err:  # noqa: BLE001  one failure must not end the run
                 a, error = SystemAnswer(""), repr(err)
             latency = round(time.perf_counter() - start, 3)

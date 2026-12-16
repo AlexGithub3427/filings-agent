@@ -1,0 +1,5 @@
+# No-LLM floor: abstains on every question (D-EVL-10).
+name: abstain
+system: abstain
+models: {}
+prompts: {}

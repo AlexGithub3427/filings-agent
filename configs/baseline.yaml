@@ -1,7 +1,13 @@
-# Default system variant. `make eval-fast` runs this unless CONFIG=... is given.
-# system: a key of evals.run.SYSTEMS. "abstain" is the no-LLM floor until AGT-1.
-# models: {role: model ID}. prompts: {role: version}, read from llm/prompts/{version}.md.
-name: baseline
-system: abstain
-models: {}
-prompts: {}
+# AGT-1 single-shot RAG baseline; `make eval-fast` runs this unless CONFIG=... is given.
+# system: a key of evals.run.SYSTEMS. models: {role: model ID}.
+# prompts: {role: version}, read from llm/prompts/{version}.md.
+name: rag-bm25
+system: rag
+retrieval:
+  method: bm25   # bm25 only for now; dense (RET-1) is added as another method
+  top_k: 10
+models:
+  answer: claude-sonnet-5-5
+effort: medium
+prompts:
+  answer: answer_v1

@@ -111,7 +111,7 @@ def test_run_questions_records_errors_as_wrong_and_continues() -> None:
 
 
 def test_load_config_checks_name_and_system(tmp_path: Path) -> None:
-    assert run.load_config(ROOT / "configs" / "baseline.yaml")["system"] == "abstain"
+    assert run.load_config(ROOT / "configs" / "abstain.yaml")["system"] == "abstain"
     bad = tmp_path / "bad.yaml"
     bad.write_text("name: x\nsystem: nope\n")
     with pytest.raises(ValueError, match="system must be one of"):
@@ -157,7 +157,7 @@ def test_main_writes_run_metadata_and_answers(
     monkeypatch.chdir(ROOT)
     monkeypatch.setattr(run, "RESULTS_DIR", tmp_path)
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "no-data"))
-    assert run.main(["--split", "dev", "--config", "configs/baseline.yaml"]) == 0
+    assert run.main(["--split", "dev", "--config", "configs/abstain.yaml"]) == 0
 
     (out,) = (tmp_path / "dev").iterdir()
     meta = json.loads((out / "run.json").read_text())
@@ -174,3 +174,14 @@ def test_main_writes_run_metadata_and_answers(
     n_abstain = sum(x.answer_type == "abstain" for x in questions)
     assert m["abstention_recall"] == 1.0 and m["false_abstention_rate"] == 1.0
     assert m["accuracy"] == round(n_abstain / m["graded"], 4)
+
+
+def test_fatal_llm_errors_stop_the_run() -> None:
+    from llm.client import SpendCapExceeded
+
+    class Broke:
+        def answer(self, question: str) -> SystemAnswer:
+            raise SpendCapExceeded("spent $5.00 of $5.00")
+
+    with pytest.raises(SpendCapExceeded):
+        run.run_questions(Broke(), [NUM, ABS], repeats=1)

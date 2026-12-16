@@ -1,0 +1,69 @@
+"""AGT-1: single-shot RAG baseline. Retrieve the top k chunks, then answer once.
+
+No tools, no calculator, no retries on content: the floor every agent must beat.
+The model's free-text answer is parsed for citations (chunk evidence IDs) and for
+abstention ("Not in the filings." at the start).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from agents.system import SystemAnswer
+from llm.client import LLMClient
+from retrieval.search import BM25, Hit, load_chunks
+
+PROMPTS_DIR = Path("llm/prompts")
+ABSTAIN_PREFIX = "not in the filings"
+_CITATION = re.compile(r"chunk:\d{10}-\d{2}-\d{6}:\d+")
+
+
+def build_user_message(question: str, hits: list[Hit]) -> str:
+    """Excerpts as delimited data (D-OBS-3), then the question."""
+    parts = []
+    for h in hits:
+        text = h.chunk["text"].replace("</excerpt", "<\\/excerpt")
+        source = h.chunk["header"].replace('"', "'")
+        parts.append(
+            f'<excerpt id="{h.chunk_id}" source="{source}">\n{text}\n</excerpt>'
+        )
+    return "\n\n".join(parts) + f"\n\n<question>{question}</question>"
+
+
+def parse_answer(text: str, cost_usd: float = 0.0) -> SystemAnswer:
+    cited = list(dict.fromkeys(_CITATION.findall(text)))  # unique, in order
+    abstained = text.strip().lower().startswith(ABSTAIN_PREFIX)
+    return SystemAnswer(text, abstained, cited, cost_usd)
+
+
+class RagBaseline:
+    def __init__(
+        self,
+        config: dict[str, Any],
+        llm: LLMClient | None = None,
+        index: BM25 | None = None,
+    ) -> None:
+        retrieval = config["retrieval"]
+        if retrieval["method"] != "bm25":
+            raise ValueError(f"unknown retrieval method {retrieval['method']!r}")
+        self.top_k: int = retrieval["top_k"]
+        self.model: str = config["models"]["answer"]
+        self.effort: str = config.get("effort", "medium")
+        prompt = PROMPTS_DIR / f"{config['prompts']['answer']}.md"
+        self.system_prompt = prompt.read_text(encoding="utf-8")
+        data_dir = Path(os.environ.get("DATA_DIR", "data"))
+        self.index = index or BM25(load_chunks(data_dir))
+        self.llm = llm or LLMClient()
+
+    def answer(self, question: str) -> SystemAnswer:
+        hits = self.index.search(question, self.top_k)
+        c = self.llm.complete(
+            self.model,
+            self.system_prompt,
+            build_user_message(question, hits),
+            self.effort,
+        )
+        return parse_answer(c.text, c.cost_usd)
