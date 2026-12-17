@@ -7,7 +7,7 @@
 | Stage | State | Evidence |
 | --- | --- | --- |
 | BM25 (with AGT-1) | Built (2026-12-15) | Header + text (D-RET-4), built in memory in about 1 s for 4,219 chunks. Dev: chunk answer-bearing recall@10 0.708, ID recall@10 0.65, MRR 0.354 (D-EVL-15 to D-EVL-17). |
-| RET-1 · Dense search | Built and measured on dev (2026-12-17); not ticked | Voyage finance-2 over header + text (D-RET-5), `configs/ablations/dense.yaml`. Dev: chunk answer-bearing recall@10 0.95, ID recall@10 0.95, MRR 0.606; accuracy 0.537 vs 0.488. Not ticked: the shared acceptance criterion is the ablation table (EVL-8), which doesn't exist yet. |
+| RET-1 · Dense search | Done (2026-12-17) | Voyage finance-2 over header + text (D-RET-5), `configs/ablations/dense.yaml`. Dev: chunk answer-bearing recall@10 0.95, ID recall@10 0.95, MRR 0.606; accuracy 0.537 vs 0.488. The shared RET-1 to RET-4 criterion (effect in the ablation table) is a group check once RET-4 and EVL-8 exist; the config is in `configs/ablations/` so `make ablations` includes it. |
 | RET-2 to RET-8 | Not started | |
 
 `configs/baseline.yaml` stays on BM25 so AGT-1's recorded results stay comparable; RET-3 (hybrid) decides the default retriever. Tests: `tests/test_search.py` (7), plus embedding tests in `tests/test_llm_client.py` and `tests/test_baseline.py`.

@@ -5,7 +5,7 @@ One file per feature category. Each file records what has been built, and the de
 | Category | File | Built so far |
 | --- | --- | --- |
 | Ingestion | [ingestion.md](ingestion.md) | ING-1, ING-2, ING-3 |
-| Retrieval | [retrieval.md](retrieval.md) | BM25 stage (with AGT-1), RET-1 dense (measured on dev) |
+| Retrieval | [retrieval.md](retrieval.md) | BM25 stage (with AGT-1), RET-1 |
 | Agents | [agents.md](agents.md) | AGT-1, AGT-2 |
 | Evaluation | [evaluation.md](evaluation.md) | EVL-1 to EVL-4 |
 | Observability and reliability | [observability.md](observability.md) | OBS-1, OBS-2 |

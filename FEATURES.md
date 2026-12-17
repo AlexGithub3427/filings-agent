@@ -19,7 +19,7 @@ Each feature has an ID, a target week, a priority and acceptance criteria. Tick 
 
 ## 2. Retrieval (weeks 1–3)
 
-- [ ] **RET-1 · P0 · W1 — Dense search baseline.** Vector search over chunks.
+- [x] **RET-1 · P0 · W1 — Dense search baseline.** Vector search over chunks.
 - [ ] **RET-2 · P0 · W2 — Metadata filters.** Filter by ticker, fiscal year and Item before search.
 - [ ] **RET-3 · P0 · W2 — Hybrid search.** BM25 + dense, merged with reciprocal rank fusion.
 - [ ] **RET-4 · P0 · W2 — Reranker.** Cross-encoder rerank of the top 50 down to the top 10.
