@@ -15,7 +15,7 @@ Each feature has an ID, a target week, a priority and acceptance criteria. Tick 
   _Done when:_ about 120 filings are indexed; build time and corpus size are recorded.
 - [ ] **ING-5 · P0 · W3 — Table extraction.** Financial tables go to DuckDB with units and signs normalized, plus an embedded table summary.
   _Done when:_ 20 hand-checked tables match the filing exactly.
-- [ ] **ING-6 · P1 · W2 — Index versioning.** Every index build gets an ID, recorded with every eval run.
+- [x] **ING-6 · P1 · W2 — Index versioning.** Every index build gets an ID, recorded with every eval run.
 
 ## 2. Retrieval (weeks 1–3)
 

@@ -1,0 +1,147 @@
+{
+  "run_id": "20261217T091343Z_rag-bm25_c812e2b",
+  "split": "dev",
+  "started_at": "2026-12-17T09:13:43+00:00",
+  "finished_at": "2026-12-17T09:13:47+00:00",
+  "commit": "c812e2b37c4757156d255d206982fb04ede36371",
+  "dirty": false,
+  "index_id": "bm25-4bafd3fad7eb",
+  "index": {
+    "chunks": "bd65ed107cd7",
+    "retrieval_version": 1,
+    "method": "bm25",
+    "params": {
+      "k1": 1.5,
+      "b": 0.75
+    },
+    "in_manifest": true
+  },
+  "config_file": "configs/baseline.yaml",
+  "config": {
+    "name": "rag-bm25",
+    "system": "rag",
+    "retrieval": {
+      "method": "bm25",
+      "top_k": 10
+    },
+    "models": {
+      "answer": "claude-sonnet-5-5"
+    },
+    "effort": "medium",
+    "output": "text",
+    "prompts": {
+      "answer": "answer_v1"
+    }
+  },
+  "system": "rag",
+  "models": {
+    "answer": "claude-sonnet-5-5"
+  },
+  "prompts": {
+    "answer": {
+      "file": "llm/prompts/answer_v1.md",
+      "sha256": "1a7697df99d0"
+    }
+  },
+  "dataset_sha256": "db0ee5ac2887",
+  "n_questions": 50,
+  "repeats": 1,
+  "metrics": {
+    "n": 50,
+    "graded": 41,
+    "accuracy": 0.4878,
+    "accuracy_by_repeat": [
+      0.4878
+    ],
+    "numeric_within_1pct": 0.4,
+    "abstention_recall": 1.0,
+    "false_abstention_rate": 0.25,
+    "errors": 0,
+    "cost_usd": 1.20948,
+    "cost_per_query_usd": 0.02419,
+    "latency_p50_s": 0.015,
+    "latency_p95_s": 0.026,
+    "retrieval": {
+      "all": {
+        "n": 46,
+        "recall_at_10": 0.2609,
+        "answer_bearing_recall_at_10": 0.633,
+        "mrr": 0.154
+      },
+      "chunk": {
+        "n": 20,
+        "recall_at_10": 0.65,
+        "answer_bearing_recall_at_10": 0.7083,
+        "mrr": 0.3542
+      },
+      "xbrl": {
+        "n": 29,
+        "recall_at_10": 0.0,
+        "answer_bearing_recall_at_10": 0.5845,
+        "mrr": 0.0
+      }
+    },
+    "by_tag": {
+      "calculation": {
+        "n": 17,
+        "graded": 17,
+        "accuracy": 0.0
+      },
+      "confusable-metric": {
+        "n": 11,
+        "graded": 11,
+        "accuracy": 0.6364
+      },
+      "cross-company": {
+        "n": 8,
+        "graded": 8,
+        "accuracy": 0.0
+      },
+      "cross-year": {
+        "n": 11,
+        "graded": 11,
+        "accuracy": 0.1818
+      },
+      "false-premise": {
+        "n": 2,
+        "graded": 2,
+        "accuracy": 1.0
+      },
+      "fiscal-year": {
+        "n": 11,
+        "graded": 10,
+        "accuracy": 0.5
+      },
+      "lookup": {
+        "n": 9,
+        "graded": 9,
+        "accuracy": 0.7778
+      },
+      "mixed": {
+        "n": 7,
+        "graded": 7,
+        "accuracy": 0.7143
+      },
+      "restatement": {
+        "n": 2,
+        "graded": 2,
+        "accuracy": 1.0
+      },
+      "text": {
+        "n": 9,
+        "graded": 0,
+        "accuracy": null
+      },
+      "unanswerable": {
+        "n": 4,
+        "graded": 4,
+        "accuracy": 1.0
+      },
+      "units-sign": {
+        "n": 7,
+        "graded": 7,
+        "accuracy": 0.2857
+      }
+    }
+  }
+}

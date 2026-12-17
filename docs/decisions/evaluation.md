@@ -10,6 +10,8 @@
 | EVL-4 · Retrieval metrics | Done (2026-12-16) | `recall_at_k`, `reciprocal_rank`, `writes_value` and `bears` in `evals/graders.py`, `retrieval_metrics` in `evals/run.py`, `repeated_quotes` in `evals/dataset.py`; 15 new tests. BM25 on dev: chunk recall@10 0.65, MRR 0.354 (20 questions); answer-bearing recall@10 0.71 on chunk gold, 0.58 on XBRL gold (29 questions). |
 | EVL-5 – EVL-10 | Not started | |
 
+Since ING-6, `run.json` records the index build ID (D-ING-14) rather than the chunk-set hash (D-EVL-13), plus an `index` block holding its spec.
+
 Dev set v0 composition:
 
 | Type | Count | Hard case | Count |
@@ -112,7 +114,7 @@ _2026-12-15 · EVL-2 · accepted_
 **Rejected:** One JSON file per run (large and awkward to diff); refusing dirty runs (blocks quick iteration; the flag is enough to spot them).
 
 ### D-EVL-13 · Index ID is a hash of `data/chunks` until ING-6
-_2026-12-15 · EVL-2, ING-6 · revisit_
+_2026-12-15 · EVL-2, ING-6 · superseded by D-ING-14_
 
 **Decision:** `index_id` is the first 12 hex digits of a SHA-256 over every file under `$DATA_DIR/chunks` (relative path and bytes, in sorted order), or null if there are no chunks. The held-out split is read from `$HELDOUT_DIR/test.jsonl`.
 **Why:** No index exists yet, and gold chunk IDs depend on the chunking (D-ING-12), so a run must be tied to the chunk set it ran against.
