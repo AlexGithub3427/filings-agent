@@ -50,7 +50,7 @@ Each feature has an ID, a target week, a priority and acceptance criteria. Tick 
 - [x] **EVL-1 · P0 · W1 — Dev set v0.** 50 questions with tags (type and hard cases), gold answers and gold evidence IDs.
 - [x] **EVL-2 · P0 · W1 — Eval runner.** `make eval-fast` runs any config and writes results with commit SHA, index ID, models and prompts.
 - [x] **EVL-3 · P0 · W1 — Numeric grader.** Within 1%, with units normalized.
-- [ ] **EVL-4 · P0 · W2 — Retrieval metrics.** Recall@10 and MRR against gold evidence.
+- [x] **EVL-4 · P0 · W2 — Retrieval metrics.** Recall@10 and MRR against gold evidence.
 - [ ] **EVL-5 · P0 · W2–3 — XBRL question generator.** Templated questions, capped at 30% of the dataset; 20 spot-checked by hand.
 - [ ] **EVL-6 · P0 · W3 — Held-out test set.** ~140 questions, mostly hand-written, stored in `$HELDOUT_DIR`, then frozen.
 - [ ] **EVL-7 · P0 · W4 — LLM judge.** Rubric-graded, calibrated on 50 hand-graded answers (agreement ≥ 85%).

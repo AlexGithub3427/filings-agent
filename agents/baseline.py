@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +76,7 @@ class RagBaseline:
             span.update(
                 output=[{"id": h.chunk_id, "score": round(h.score, 3)} for h in hits]
             )
+        retrieved = [h.chunk_id for h in hits]
         user = build_user_message(question, hits)
         if self.output == "structured":
             a, cost = parse_with_repair(
@@ -84,8 +86,8 @@ class RagBaseline:
                 user,
                 Answer,
                 self.effort,
-                context={"allowed_ids": {h.chunk_id for h in hits}},
+                context={"allowed_ids": set(retrieved)},
             )
-            return SystemAnswer(a.answer, a.abstained, a.evidence_ids, cost)
+            return SystemAnswer(a.answer, a.abstained, a.evidence_ids, cost, retrieved)
         c = self.llm.complete(self.model, self.system_prompt, user, self.effort)
-        return parse_answer(c.text, c.cost_usd)
+        return replace(parse_answer(c.text, c.cost_usd), retrieved_ids=retrieved)

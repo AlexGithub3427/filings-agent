@@ -14,6 +14,12 @@ Each run writes ``evals/results/{split}/{run_id}/``:
 Grading: numeric answers use the numeric grader (EVL-3); abstain questions are
 correct when the system abstains. Text answers stay ungraded (``correct: null``)
 until the LLM judge (EVL-7) exists, and are left out of accuracy.
+
+Retrieval (EVL-4): each row records the system's ranked ``retrieved_ids``, scored
+against the question's unique gold IDs as recall@10 and MRR, over all gold and
+per evidence kind (chunk, xbrl, ...). Questions without gold evidence are left out.
+Answer-bearing recall@10 also counts a gold item as found when a top-10 chunk's
+text holds its quote (from the same filing) or writes its value (D-EVL-16).
 """
 
 from __future__ import annotations
@@ -35,10 +41,11 @@ import yaml
 
 from agents.baseline import RagBaseline
 from agents.system import AlwaysAbstain, System, SystemAnswer
-from evals.dataset import Question, load
-from evals.graders import grade_numeric
+from evals.dataset import Evidence, Question, load
+from evals.graders import bears, grade_numeric, recall_at_k, reciprocal_rank
 from llm import tracing
 from llm.client import FatalLLMError
+from retrieval.search import load_chunks
 
 SYSTEMS: dict[str, Callable[[dict[str, Any]], System]] = {
     "abstain": AlwaysAbstain,
@@ -154,6 +161,7 @@ def run_questions(
                     "answer": a.text,
                     "abstained": a.abstained,
                     "evidence_ids": a.evidence_ids,
+                    "retrieved_ids": a.retrieved_ids,
                     "correct": correct,
                     "cost_usd": a.cost_usd,
                     "latency_s": latency,
@@ -184,7 +192,64 @@ def _accuracy(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def metrics(rows: list[dict[str, Any]], questions: list[Question]) -> dict[str, Any]:
+def _same_filing(retrieved_id: str, e: Evidence) -> bool:
+    """A quote counts only in its own filing; a value may come from any filing."""
+    return e.quote is None or retrieved_id.rpartition(":")[0] == e.id.rpartition(":")[0]
+
+
+def retrieval_metrics(
+    rows: list[dict[str, Any]],
+    questions: list[Question],
+    texts: dict[str, str],
+    k: int = 10,
+) -> dict[str, dict[str, Any]]:
+    """Mean recall@k, answer-bearing recall@k and MRR, overall and per evidence kind.
+
+    ``texts`` maps retrieved IDs to their text, for answer-bearing recall.
+    """
+    gold = {q.id: q.evidence for q in questions}
+    kinds = sorted({e.id.split(":")[0] for q in questions for e in q.evidence})
+    out = {}
+    for kind in ["all", *kinds]:
+        scored = []
+        for r in rows:
+            items = [
+                e for e in gold[r["id"]] if kind == "all" or e.id.startswith(f"{kind}:")
+            ]
+            g = {e.id for e in items}
+            if not g:
+                continue
+            ranked = r["retrieved_ids"]
+            top = set(ranked[:k])
+            found = {
+                e.id
+                for e in items
+                for i in top & texts.keys()
+                if _same_filing(i, e) and bears(texts[i], e)
+            }
+            scored.append(
+                (
+                    recall_at_k(ranked, g, k),
+                    len(g & (top | found)) / len(g),
+                    reciprocal_rank(ranked, g),
+                )
+            )
+        n = len(scored)
+        means = [round(sum(c) / n, 4) for c in zip(*scored)] if n else [None] * 3
+        out[kind] = {
+            "n": n,
+            f"recall_at_{k}": means[0],
+            f"answer_bearing_recall_at_{k}": means[1],
+            "mrr": means[2],
+        }
+    return out
+
+
+def metrics(
+    rows: list[dict[str, Any]],
+    questions: list[Question],
+    texts: dict[str, str] | None = None,
+) -> dict[str, Any]:
     by_id = {q.id: q for q in questions}
     numeric = [r for r in rows if by_id[r["id"]].answer_type == "numeric"]
     abstain = [r for r in rows if by_id[r["id"]].answer_type == "abstain"]
@@ -209,6 +274,7 @@ def metrics(rows: list[dict[str, Any]], questions: list[Question]) -> dict[str, 
         "cost_per_query_usd": round(cost / len(rows), 6) if rows else None,
         "latency_p50_s": _percentile(latencies, 0.5),
         "latency_p95_s": _percentile(latencies, 0.95),
+        "retrieval": retrieval_metrics(rows, questions, texts or {}),
         "by_tag": {
             t: _accuracy(
                 [r for r in rows if t in (by_id[r["id"]].type, *by_id[r["id"]].hard)]
@@ -233,6 +299,12 @@ def summary(run: dict[str, Any]) -> str:
             f"  p95 {m['latency_p95_s']}s  errors {m['errors']}"
         ),
     ]
+    for kind, r in m["retrieval"].items():
+        lines.append(
+            f"  retrieval {kind:<6} recall@10 {r['recall_at_10']}"
+            f"  answer-bearing {r['answer_bearing_recall_at_10']}"
+            f"  MRR {r['mrr']}  ({r['n']} rows)"
+        )
     for tag, t in m["by_tag"].items():
         lines.append(f"    {tag:<18} {t['accuracy']}  ({t['graded']}/{t['n']})")
     return "\n".join(lines)
@@ -247,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
 
     config = load_config(args.config)
     data = dataset_path(args.split)
+    data_dir = Path(os.environ.get("DATA_DIR", "data"))
     questions = load(data)
     commit, dirty = git_state()
     started = datetime.now(UTC)
@@ -270,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "commit": commit,
         "dirty": dirty,
-        "index_id": index_id(Path(os.environ.get("DATA_DIR", "data"))),
+        "index_id": index_id(data_dir),
         "config_file": args.config.as_posix(),
         "config": config,
         "system": config["system"],
@@ -279,7 +352,9 @@ def main(argv: list[str] | None = None) -> int:
         "dataset_sha256": sha256(data.read_bytes()),
         "n_questions": len(questions),
         "repeats": args.repeats,
-        "metrics": metrics(rows, questions),
+        "metrics": metrics(
+            rows, questions, {c["chunk_id"]: c["text"] for c in load_chunks(data_dir)}
+        ),
     }
     out = RESULTS_DIR / args.split / run_id
     out.mkdir(parents=True)

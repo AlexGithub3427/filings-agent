@@ -83,6 +83,7 @@ def test_answer_retrieves_top_k_and_passes_config(
     assert user.count("<excerpt ") == 2
     assert user.index("chunk:0000950170-25-100235:63") < user.index("<question>")
     assert a.evidence_ids == ["chunk:0000950170-25-100235:63"] and a.cost_usd == 0.002
+    assert len(a.retrieved_ids) == 2 and a.retrieved_ids[0] in user
 
 
 def test_unknown_retrieval_method_is_rejected() -> None:
@@ -133,6 +134,7 @@ def test_structured_output_returns_answer_and_repairs_unretrieved_ids(
         False,
         [retrieved],
     )
+    assert retrieved in a.retrieved_ids
     assert a.cost_usd == pytest.approx(0.004)
 
 

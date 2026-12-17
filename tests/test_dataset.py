@@ -18,6 +18,7 @@ from evals.dataset import (
     load,
     parse_question,
     remap_chunks,
+    repeated_quotes,
     write_ids,
 )
 
@@ -183,6 +184,18 @@ def test_calc_must_match_value(corpus: Corpus) -> None:
     bad = replace(good, value=30.0)
     [problem] = evidence_problems(bad, corpus)
     assert "calc" in problem and "34.5" in problem
+
+
+def test_repeated_quotes_are_reported(corpus: Corpus) -> None:
+    # SPLIT appears in chunk 64 (Item 7) and chunk 98 (Item 8) of the same filing.
+    q = parse_question(row(evidence=[{"id": f"chunk:{ACC}:64", "quote": SPLIT}]))
+    assert repeated_quotes(q, corpus) == [
+        f"t-1: chunk:{ACC}:64: quote also in chunk:{ACC}:98"
+    ]
+    assert evidence_problems(q, corpus) == []  # a warning, not a failure
+    unique = "Common Stock Split On February 23, 2024"  # only in chunk 98
+    q = parse_question(row(evidence=[{"id": f"chunk:{ACC}:98", "quote": unique}]))
+    assert repeated_quotes(q, corpus) == []
 
 
 # --- re-mapping after re-chunking ---

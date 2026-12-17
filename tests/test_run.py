@@ -1,13 +1,14 @@
 """Tests for the eval runner (EVL-2)."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from agents.system import SystemAnswer
 from evals import run
-from evals.dataset import Question, load
+from evals.dataset import Evidence, Question, load
 
 ROOT = Path(__file__).parent.parent
 DEV = ROOT / "evals" / "datasets" / "dev.jsonl"
@@ -75,6 +76,56 @@ def test_metrics_leave_ungraded_text_out_of_accuracy() -> None:
     assert m["cost_usd"] == 0.03
     assert m["by_tag"]["confusable-metric"] == {"n": 1, "graded": 1, "accuracy": 1.0}
     assert m["by_tag"]["text"] == {"n": 1, "graded": 0, "accuracy": None}
+
+
+def test_retrieval_metrics_by_evidence_kind() -> None:
+    def with_gold(qid: str, *ids: str) -> Question:
+        evidence = tuple(Evidence(id=i) for i in ids)
+        return replace(q(qid, "numeric", "lookup"), evidence=evidence)
+
+    questions = [
+        with_gold("g1", "chunk:c1", "xbrl:x1"),
+        with_gold("g2", "chunk:c2"),
+        ABS,  # no gold: left out
+    ]
+    rows = [
+        row("g1", True, retrieved_ids=["chunk:c:9", "chunk:c1"]),
+        row("g2", True, retrieved_ids=["chunk:c:9"]),
+        row("a1", True, abstained=True, retrieved_ids=[]),
+    ]
+    m = run.metrics(rows, questions)["retrieval"]
+    assert m["all"] == {
+        "n": 2,
+        "recall_at_10": 0.25,
+        "answer_bearing_recall_at_10": 0.25,  # no texts: same as recall
+        "mrr": 0.25,
+    }
+    assert m["chunk"]["recall_at_10"] == 0.5 and m["chunk"]["mrr"] == 0.25
+    assert m["xbrl"] == {
+        "n": 1,
+        "recall_at_10": 0.0,
+        "answer_bearing_recall_at_10": 0.0,
+        "mrr": 0.0,
+    }
+
+
+def test_answer_bearing_recall_counts_chunks_that_hold_gold() -> None:
+    gold = (
+        Evidence("chunk:c:1", quote="Total net sales"),
+        Evidence("xbrl:AAPL:Revenues:2024", value=391035e6),
+    )
+    question = replace(q("g1", "numeric", "lookup"), evidence=gold)
+    table = "Total net sales 391,035 383,285"  # holds both items, but isn't gold
+    rows = [row("g1", True, retrieved_ids=["chunk:c:9"])]
+    m = run.metrics(rows, [question], {"chunk:c:9": table})["retrieval"]
+    assert m["all"]["recall_at_10"] == 0.0
+    assert m["all"]["answer_bearing_recall_at_10"] == 1.0
+    assert m["xbrl"]["answer_bearing_recall_at_10"] == 1.0
+
+    other_filing = [row("g1", True, retrieved_ids=["chunk:d:9"])]
+    m = run.metrics(other_filing, [question], {"chunk:d:9": table})["retrieval"]
+    assert m["chunk"]["answer_bearing_recall_at_10"] == 0.0  # quote: own filing only
+    assert m["xbrl"]["answer_bearing_recall_at_10"] == 1.0  # value: any filing
 
 
 def test_metrics_per_repeat_and_latency_percentiles() -> None:
@@ -174,6 +225,8 @@ def test_main_writes_run_metadata_and_answers(
     n_abstain = sum(x.answer_type == "abstain" for x in questions)
     assert m["abstention_recall"] == 1.0 and m["false_abstention_rate"] == 1.0
     assert m["accuracy"] == round(n_abstain / m["graded"], 4)
+    assert answers[0]["retrieved_ids"] == []
+    assert m["retrieval"]["all"]["recall_at_10"] == 0.0  # the floor retrieves nothing
 
 
 def test_fatal_llm_errors_stop_the_run() -> None:

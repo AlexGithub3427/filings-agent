@@ -2,7 +2,7 @@
 
 ## Status
 
-`retrieval/search.py` has BM25 over chunk header + text (D-RET-4), built in memory in about 1 s for 4,219 chunks; 6 tests in `tests/test_search.py`. It is AGT-1's retriever. RET-1 to RET-8 are not started.
+`retrieval/search.py` has BM25 over chunk header + text (D-RET-4), built in memory in about 1 s for 4,219 chunks; 6 tests in `tests/test_search.py`. It is AGT-1's retriever. Measured by EVL-4 on dev: chunk recall@10 0.65, MRR 0.354 over the 20 questions with chunk gold (D-EVL-15). Answer-bearing recall@10, which counts top-10 chunks that hold the gold figure or quote, is 0.71 on chunk gold and 0.58 on XBRL gold (D-EVL-16). RET-1 to RET-4 are judged on chunk answer-bearing recall@10, with ID recall and MRR as checks (D-EVL-17). RET-1 to RET-8 are not started.
 
 ## Standing decisions (set at project setup)
 

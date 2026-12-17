@@ -19,6 +19,8 @@ class SystemAnswer:
     abstained: bool = False
     evidence_ids: list[str] = field(default_factory=list)
     cost_usd: float = 0.0
+    # Every evidence ID the system retrieved, best first; scored by EVL-4.
+    retrieved_ids: list[str] = field(default_factory=list)
 
 
 class System(Protocol):

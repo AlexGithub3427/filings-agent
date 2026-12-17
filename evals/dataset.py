@@ -24,6 +24,9 @@ Gold evidence rules, enforced by ``python -m evals.dataset``:
 - ``chunk:{accession}:{n}`` must contain its ``quote`` (whitespace-insensitive).
   Chunk numbers shift when chunker settings change; ``--fix`` re-maps each one to
   the chunk of the same filing that now holds the quote.
+- A quote that also appears in other chunks of its filing is allowed (10-Ks repeat
+  standard disclosures) but printed as a warning, so each repeat is a choice
+  (D-EVL-17). Answer-bearing recall (D-EVL-16) credits any copy in the filing.
 - ``calc`` is a Python expression over ``e0``, ``e1``, ... (the evidence values, in
   order) and must land within 0.5% of ``value``.
 """
@@ -269,6 +272,22 @@ def evidence_problems(q: Question, corpus: Corpus) -> list[str]:
     return [f"{q.id}: {p}" for p in problems]
 
 
+def repeated_quotes(q: Question, corpus: Corpus) -> list[str]:
+    """Warnings for chunk quotes that other chunks of the same filing also hold."""
+    warnings = []
+    for e in q.evidence:
+        m = _CHUNK_ID.match(e.id)
+        if m and e.quote:
+            copies = [
+                cid
+                for cid, text in corpus.chunks(m[1]).items()
+                if cid != e.id and _squash(e.quote) in text
+            ]
+            if copies:
+                warnings.append(f"{q.id}: {e.id}: quote also in {', '.join(copies)}")
+    return warnings
+
+
 def remap_chunks(q: Question, corpus: Corpus) -> Question:
     """Point each chunk evidence ID at the one chunk of its filing that holds the quote."""
     evidence = []
@@ -309,7 +328,11 @@ def main(argv: list[str] | None = None) -> int:
         questions = [remap_chunks(q, corpus) for q in questions]
         print(f"re-mapped chunk IDs on {write_ids(args.path, questions)} lines")
     problems = [p for q in questions for p in evidence_problems(q, corpus)]
+    repeats = [w for q in questions for w in repeated_quotes(q, corpus)]
     print(summary(questions))
+    if repeats:
+        print(f"warning: {len(repeats)} gold quotes repeat within their filing")
+        print("\n".join(f"  {w}" for w in repeats))
     print("\n".join(problems) if problems else "gold evidence OK")
     return 1 if problems else 0
 

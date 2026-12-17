@@ -24,6 +24,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from evals.dataset import Evidence
+
 TOLERANCE = 0.01
 
 _SCALES = {
@@ -136,3 +138,49 @@ def grade_numeric(
     if not correct and q.kind == "%" and q.decimals >= 0:
         correct = error <= 0.5 * 10**-q.decimals + 1e-9
     return NumericGrade(correct, q.value, q.span)
+
+
+# Retrieval metrics (EVL-4, D-EVL-15): a system's ranked retrieved evidence IDs
+# against the question's unique gold IDs (D-EVL-8).
+
+
+def recall_at_k(retrieved: list[str], gold: set[str], k: int = 10) -> float:
+    """Share of gold IDs among the first ``k`` retrieved."""
+    return len(gold & set(retrieved[:k])) / len(gold)
+
+
+def reciprocal_rank(retrieved: list[str], gold: set[str]) -> float:
+    """1 / rank of the first gold ID retrieved; 0 if none is."""
+    return next((1 / r for r, i in enumerate(retrieved, 1) if i in gold), 0.0)
+
+
+# Answer-bearing retrieval (D-EVL-16): a retrieved text holds a gold evidence item
+# if it contains the item's quote (chunk gold) or writes its value (xbrl gold).
+_WRITTEN_NUMBER = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+_TABLE_SCALES = (1.0, 1e3, 1e6, 1e9)
+
+
+def writes_value(text: str, value: float) -> bool:
+    """True if ``text`` writes ``value`` in units, thousands, millions or billions.
+
+    A written number matches when the value, at that scale, rounds to it at the
+    precision written ("391,035" or "391.0" for 391,035,000,000). Sign is ignored,
+    since tables show negatives in parentheses. Numbers with fewer than three
+    significant digits are skipped: they match too much by chance.
+    """
+    for m in _WRITTEN_NUMBER.finditer(text):
+        num = m[0].replace(",", "")
+        if len(num.replace(".", "").lstrip("0")) < 3:
+            continue
+        written, decimals = float(num), len(num.partition(".")[2])
+        for scale in _TABLE_SCALES:
+            if abs(round(abs(value) / scale, decimals) - written) < 1e-9 * written:
+                return True
+    return False
+
+
+def bears(text: str, evidence: Evidence) -> bool:
+    """True if ``text`` holds ``evidence``: its quote, or else its value."""
+    if evidence.quote is not None:
+        return " ".join(evidence.quote.split()) in " ".join(text.split())
+    return evidence.value is not None and writes_value(text, evidence.value)

@@ -7,7 +7,8 @@
 | EVL-1 · Dev set v0 | Done (2026-12-15), after hand review | 50 questions in `evals/datasets/dev.jsonl`; `make check-dataset` passes; 18 tests in `tests/test_dataset.py`. |
 | EVL-2 · Eval runner | Done (2026-12-15) | `evals/run.py`, `agents/system.py`; 16 tests in `tests/test_run.py`; `make eval-fast` runs the abstain floor (accuracy 0.12, abstention recall 1.0). |
 | EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. |
-| EVL-4 – EVL-10 | Not started | |
+| EVL-4 · Retrieval metrics | Done (2026-12-16) | `recall_at_k`, `reciprocal_rank`, `writes_value` and `bears` in `evals/graders.py`, `retrieval_metrics` in `evals/run.py`, `repeated_quotes` in `evals/dataset.py`; 15 new tests. BM25 on dev: chunk recall@10 0.65, MRR 0.354 (20 questions); answer-bearing recall@10 0.71 on chunk gold, 0.58 on XBRL gold (29 questions). |
+| EVL-5 – EVL-10 | Not started | |
 
 Dev set v0 composition:
 
@@ -72,7 +73,7 @@ _2026-12-13 · EVL-1 · revisit_
 **Revisit when:** EVL-5 adds templated XBRL questions; add 2 or more abstention questions and reconcile the README.
 
 ### D-EVL-8 · Gold evidence is scored as a set of unique IDs, and each fact has one gold chunk
-_2026-12-15 · EVL-1, EVL-4 · accepted_
+_2026-12-15 · EVL-1, EVL-4 · superseded by D-EVL-17_
 
 **Decision:** A question may list the same evidence ID more than once with different quotes, when each quote supports a different part of the answer (dev-039: the Intelligent Cloud revenue figure and its driver, both in chunk 63). EVL-4 computes recall@10 and MRR over the set of unique gold IDs. Gold facts are drawn from passages that appear in one chunk only. When a filing repeats a sentence in several chunks, the notes name the alternatives and the question is scoped to one of them, or replaced.
 **Why:** Counting a duplicate ID twice inflates or deflates recall for a single retrieval. A gold fact that the filing repeats elsewhere penalizes a system that cites an equally correct copy.
@@ -122,6 +123,42 @@ _2026-12-15 · EVL-2, OBS-1 · accepted_
 
 **Decision:** `FatalLLMError` (no credentials, a permission error, an unknown model, the spend cap) propagates out of the runner, and no results are written. Any other error on a question is still recorded and scored wrong (D-EVL-10). The always-abstain floor moved to `configs/abstain.yaml`; `configs/baseline.yaml` now runs AGT-1.
 **Why:** Without this, a missing API key would write a complete-looking run of 50 errors, and hitting the spend cap halfway would record a half-scored run as a result.
+
+### D-EVL-15 · Retrieval is scored on the system's ranked retrieved IDs, overall and per evidence kind
+_2026-12-16 · EVL-4 · accepted_
+
+**Decision:** `SystemAnswer` gains `retrieved_ids`: every evidence ID the system retrieved, best first (for AGT-1, the BM25 top-k chunk IDs). Each row of `answers.jsonl` records it. For each row whose question has gold evidence, recall@10 is the share of its unique gold IDs (D-EVL-8) in the first 10 retrieved, and reciprocal rank is 1 / the rank of the first gold ID anywhere in the list (0 if none). `run.json` reports their means as `metrics.retrieval`, under `all` (every gold ID) and under each evidence kind (`chunk`, `xbrl`, ...), where only that kind's gold IDs count, each with its row count `n`. Questions without gold (unanswerable) are left out. Retrieval is scored on what was retrieved, not on what was cited.
+**Why:** RET-1 to RET-4 must each show their effect on recall@10, and those stages change the ranking, not the citations. Per-kind numbers are needed because 29 of the 46 questions with gold have only XBRL gold, which a chunk retriever can never return. On `all`, BM25 scores 0.26, a number that mixes ranking quality with the missing XBRL tool. `chunk` measures the current retriever (0.65), and `xbrl` will measure RET-6.
+**Eval:** behavior is unchanged. Dev runs `20261217T040442Z_rag-bm25_91770db` and `20261217T040449Z_rag-bm25-structured_91770db` (answers from the LLM cache; dirty tree, the EVL-4 code before commit) match their AGT-2 runs: accuracy 0.4878 and 0.5122, numeric within 1% 0.40 and 0.4286. Both share retrieval, so both score: chunk recall@10 0.65, MRR 0.354 (n = 20); xbrl 0.0 (n = 29); all 0.261, MRR 0.154 (n = 46).
+**Rejected:** Scoring cited IDs (that measures citation, which retrieval stages don't control; citation recall and precision are a separate metric for AGT-6). Only questions with chunk gold (hides that the system cannot reach XBRL gold at all). Hit rate (any gold in the top 10) instead of recall (multi-evidence questions need every piece).
+**Revisit when:** RET-5/RET-6 or the agent loop (AGT-4) retrieve through several tool calls. `retrieved_ids` is then every ID returned, in order of first appearance, and "top 10" is ill-defined for a multi-call agent, so consider recall over everything retrieved. Also when retrieval breakdowns by tag are needed (RET-7 on fiscal-year questions).
+
+### D-EVL-16 · Answer-bearing recall@10 is reported next to ID recall
+_2026-12-16 · EVL-4 · accepted_
+
+**Decision:** Each `metrics.retrieval` block also reports `answer_bearing_recall_at_10`. A gold item counts as found if its ID is in the top 10, or if a top-10 chunk's text holds it. Chunk gold is held when the chunk contains its quote (whitespace-insensitive) and comes from the same filing as the gold chunk. XBRL gold is held when the chunk writes its value in units, thousands, millions or billions, rounded at the precision written ("391,035" or "391.0" for $391,035 million). Sign is ignored, since tables show negatives in parentheses, and written numbers with fewer than three significant digits are skipped. The runner loads chunk texts from `$DATA_DIR/chunks` at the end of a run. ID recall (D-EVL-15) stays the headline.
+**Why:** ID recall scores XBRL-only questions 0 even when a retrieved table holds the figure, so it can't tell "the retriever missed" from "the figure is there, the XBRL tool is missing". Answer-bearing recall measures what the model actually had to work with, which also prices RET-6 before it is built. Quotes are limited to their own filing because they are tied to it: dev-032 asks about the 2025 report, and the same "three reportable segments" sentence in the 2024 10-K would otherwise count. Values may come from any filing because a later 10-K's prior-year column is the same figure, and a restated figure (D-EVL-3) has a different value, so it does not match.
+**Eval:** behavior is unchanged. Dev runs `20261217T043308Z_rag-bm25_91770db` and `20261217T043315Z_rag-bm25-structured_91770db` (LLM cache; dirty tree) give the same answer metrics as D-EVL-15, and for both:
+
+| Gold kind | n | Recall@10 | Answer-bearing recall@10 | MRR |
+| --- | --- | --- | --- | --- |
+| all | 46 | 0.261 | 0.633 | 0.154 |
+| chunk | 20 | 0.65 | 0.708 | 0.354 |
+| xbrl | 29 | 0.0 | 0.585 | 0.0 |
+
+A hand check of every item found by text but not by ID (before the same-filing rule) found every match to be the right company and figure. Examples: Chevron's 2025 net income in a return-on-capital table in Item 7A, and Walmart's restated $1.42 EPS in its FY2024 10-K. On chunk gold, the remaining 0.06 gain comes from two questions whose gold passage appears in a second chunk of the same filing: dev-032 (2022 10-K, "four major reportable business segments") and dev-041 (a Walmart table row). D-EVL-8's one-chunk rule missed both.
+**Rejected:** An LLM relevance judge (costs, isn't deterministic, and needs the calibration EVL-7 is for; too noisy for ranking ablations). Matching values with the grader's `extract_quantities` (table scale is stated in a header, not next to the number, so it can't recover millions). Matching numbers under three digits (EPS like "4" would match by chance).
+**Known limits:** A figure that appears with no context (a different line item with the same value) still counts. Values only, not derived figures: a calculated answer is held when its inputs are.
+**Revisit when:** RET-5/RET-6 return table rows or XBRL facts, which need their own text in the `texts` map.
+
+### D-EVL-17 · Gold passages may repeat within a filing; retrieval stages are judged on chunk answer-bearing recall
+_2026-12-16 · EVL-1, EVL-4, RET-1 to RET-4 · accepted · supersedes D-EVL-8_
+
+**Decision:** Kept from D-EVL-8: a question may list the same evidence ID more than once, and retrieval metrics count unique gold IDs. Replaced: gold facts no longer have to come from a passage that appears in one chunk only. A gold quote may also appear in other chunks of its filing. `make check-dataset` lists each such repeat as a warning, and the check still passes. Gold IDs still name one chunk, which fixes the filing; answer-bearing recall (D-EVL-16) credits any chunk of that filing that holds the quote. This is the any-of form D-EVL-8 anticipated, computed rather than written into the dataset. When RET-1 to RET-4 show "their effect on recall@10", the number that decides is **chunk answer-bearing recall@10**. Chunk ID recall@10 and MRR are reported next to it as checks. XBRL answer-bearing recall is not used for stage decisions: value matching is looser than quote matching, and it mainly sizes RET-6.
+**Why:** EVL-4 found 8 of the 25 chunk gold items (in dev-012, 029, 032 ×3, 033, 036, 041) with their quote in a second chunk of the same filing. 10-Ks repeat standard disclosures by design: Item 1's segment description in Item 7, Item 8's policy notes in MD&A, income-statement lines in segment tables. Re-scoping can't remove these. For three items (dev-032 ×2, dev-041) BM25 retrieved the copy and not the gold chunk, so ID recall scored a miss on identical text: chunk recall@10 is 0.65 by ID and 0.708 answer-bearing. A stage that prefers the MD&A copy would look worse by ID without being worse, and those are exactly the RET-1 to RET-4 decisions.
+**Rejected:** An `alternatives` list of IDs on each evidence item (changes the dataset format, and must be re-mapped on every re-chunking, which RET-1 will cause). Replacing the affected questions (loses the most natural text questions, and any standard disclosure brings the problem back). Using "all" answer-bearing recall for stage decisions (mixes strict quote matching with looser value matching).
+**Open:** dev-012 and dev-036 quote the same stock-split sentence with different gold chunks (64 and 98). Both scores are unaffected under this rule, but aligning them is a gold edit for hand review.
+**Revisit when:** a stage's chunk answer-bearing and ID recall disagree in direction; check whether it's ranking copies over gold or a matching artifact.
 
 ## Review notes for EVL-1 (resolved 2026-12-15)
 

@@ -9,8 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from evals.dataset import load
-from evals.graders import extract_quantities, grade_numeric
+from evals.dataset import Evidence, load
+from evals.graders import (
+    bears,
+    extract_quantities,
+    grade_numeric,
+    recall_at_k,
+    reciprocal_rank,
+    writes_value,
+)
 
 DEV = Path(__file__).parent.parent / "evals" / "datasets" / "dev.jsonl"
 APPLE_SALES = 391_035_000_000
@@ -147,3 +154,47 @@ def test_every_dev_gold_answer_grades_correct() -> None:
         assert q.value is not None and q.unit is not None
         grade = grade_numeric(q.answer, q.value, q.unit)
         assert grade.correct, (q.id, q.answer, grade)
+
+
+@pytest.mark.parametrize(
+    ("retrieved", "recall", "rr"),
+    [
+        (["a", "x", "b"], 1.0, 1.0),
+        (["x", "y", "b"], 0.5, 1 / 3),
+        (["x"] * 10 + ["a"], 0.0, 1 / 11),  # beyond the top 10: rank still counts
+        ([], 0.0, 0.0),
+    ],
+)
+def test_retrieval_metrics(retrieved: list[str], recall: float, rr: float) -> None:
+    gold = {"a", "b"}
+    assert recall_at_k(retrieved, gold, 10) == recall
+    assert reciprocal_rank(retrieved, gold) == pytest.approx(rr)
+
+
+# Apple FY2024 10-K income statement, in millions.
+APPLE_TABLE = (
+    "Net sales:\nProducts $ 294,866 $ 298,085\nTotal net sales 391,035 383,285"
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "expected"),
+    [
+        (APPLE_TABLE, 391035e6, True),  # table in millions
+        ("Net sales were $391.0 billion.", 391035e6, True),  # rounded, in billions
+        ("Diluted earnings per share $ 13.64", 13.64, True),
+        ("Net cash used in operating activities (42,012)", -42012e6, True),
+        (APPLE_TABLE, 391036e6, False),
+        ("Diluted earnings per share $ 13.70", 13.64, False),
+        ("in fiscal 2024 ... 4 segments", 4.27, False),  # under 3 digits: skipped
+    ],
+)
+def test_writes_value(text: str, value: float, expected: bool) -> None:
+    assert writes_value(text, value) is expected
+
+
+def test_bears_matches_quote_ignoring_whitespace_or_else_value() -> None:
+    quote = Evidence("chunk:x:1", quote="Total net sales 391,035")
+    assert bears("Total  net sales\n391,035 383,285", quote)
+    assert not bears("Total net sales 383,285", quote)
+    assert bears(APPLE_TABLE, Evidence("xbrl:AAPL:Revenues:2024", value=391035e6))
