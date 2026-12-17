@@ -5,7 +5,7 @@
 | Feature | State | Evidence |
 | --- | --- | --- |
 | AGT-1 · Single-shot RAG baseline | Done (2026-12-16) | `agents/baseline.py`, `llm/prompts/answer_v1.md`, `configs/baseline.yaml`; 7 tests in `tests/test_baseline.py`. Dev run `20261216T060909Z_rag-bm25_de418fb`: see below. |
-| AGT-2 · Typed schemas | Done (2026-12-16) | `agents/schemas.py` (`Evidence`, `Claim`, `Answer`, `Verdict`, `parse_with_repair`), `output_schema` in `llm/client.py`, `llm/prompts/answer_v2.md`, `configs/baseline_structured.yaml`; 17 tests in `tests/test_schemas.py`, 2 in `tests/test_baseline.py`, 1 in `tests/test_llm_client.py`. Dev run `20261217T034907Z_rag-bm25-structured_2ecea52`: see below. |
+| AGT-2 · Typed schemas | Done (2026-12-16) | `agents/schemas.py` (`Evidence`, `Claim`, `Answer`, `Verdict`, `parse_with_repair`), `output_schema` in `llm/client.py`, `llm/prompts/answer_v2.md`, `configs/baseline_structured.yaml`; 17 tests in `tests/test_schemas.py`, 2 in `tests/test_baseline.py`, 1 in `tests/test_llm_client.py`. Dev run `20261217T040036Z_rag-bm25-structured_fc18308`: see below. |
 | AGT-3 – AGT-8 | Not started | |
 
 `agents/system.py` holds the eval runner's system interface and the always-abstain floor (D-EVL-10), now run with `configs/abstain.yaml`.
@@ -24,7 +24,7 @@ AGT-1 dev results (run `20261216T060909Z_rag-bm25_de418fb`, 50 questions × 1), 
 By tag: lookup 0.78, mixed 0.71, confusable-metric 0.64, fiscal-year 0.50, units-sign 0.29, cross-year 0.18, calculation 0.0 (expected, D-AGT-7), cross-company 0.0; restatement, unanswerable and false-premise 1.0 (small n).
 Of the 21 graded misses: 11 abstentions on answerable questions, 7 "Calculation required" answers, 3 wrong answers. One of those three (dev-004) is a grader false negative: the answer gives JPMorgan's $(42,012) million as "net cash used", but the direction word sits too far before the number (a known limit of D-EVL-9). Without it, numeric within 1% would be 15/35.
 
-AGT-2 dev results: the same retrieval and model as AGT-1, but answering as a typed `Answer` (`configs/baseline_structured.yaml`, run `20261217T034907Z_rag-bm25-structured_2ecea52`). Text output was rerun with the new code (`20261217T034858Z_rag-bm25_2ecea52`): every call was a cache hit and the metrics are identical to AGT-1's, so the text path is unchanged. Both runs were made from an uncommitted tree on top of `2ecea52`.
+AGT-2 dev results: the same retrieval and model as AGT-1, but answering as a typed `Answer` (`configs/baseline_structured.yaml`, run `20261217T040036Z_rag-bm25-structured_fc18308`). Text output was rerun with the new code (`20261217T040030Z_rag-bm25_fc18308`): every call was a cache hit and the metrics are identical to AGT-1's, so the text path is unchanged. Both runs are at commit `fc18308` and were served from the LLM cache. They are reruns of identical uncommitted-tree runs (same responses, same metrics), so the latencies below come from the original live run.
 
 | Metric | AGT-1 text | AGT-2 structured |
 | --- | --- | --- |
