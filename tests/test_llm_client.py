@@ -100,3 +100,18 @@ def test_missing_credentials_is_fatal(tmp_path: Path) -> None:
 
     with pytest.raises(FatalLLMError, match="no Anthropic credentials"):
         client(tmp_path, NoCredentials()).complete("claude-sonnet-5-5", "s", "q")
+
+
+def test_output_schema_sends_json_schema_format(tmp_path: Path) -> None:
+    from agents.schemas import Answer
+
+    sdk = FakeSDK(response(), response())
+    llm = client(tmp_path, sdk)
+    llm.complete("claude-sonnet-5-5", "s", "q", "low", output_schema=Answer)
+    fmt = sdk.calls[0]["output_config"]["format"]
+    assert fmt["type"] == "json_schema"
+    assert fmt["schema"]["required"] == ["answer", "claims", "abstained"]
+    assert fmt["schema"]["additionalProperties"] is False
+    # the schema is part of the cache key: the same prompt without it is a miss
+    assert not llm.complete("claude-sonnet-5-5", "s", "q", "low").cached
+    assert "format" not in sdk.calls[1]["output_config"]

@@ -1,0 +1,13 @@
+# AGT-1 with AGT-2's typed output: the same retrieval and model, but the answer is
+# an Answer object (agents/schemas.py) validated with one repair retry.
+name: rag-bm25-structured
+system: rag
+retrieval:
+  method: bm25
+  top_k: 10
+models:
+  answer: claude-sonnet-5-5
+effort: medium
+output: structured   # text (default) | structured
+prompts:
+  answer: answer_v2

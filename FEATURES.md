@@ -33,7 +33,7 @@ Each feature has an ID, a target week, a priority and acceptance criteria. Tick 
 ## 3. Agents (weeks 1, 4–5)
 
 - [x] **AGT-1 · P0 · W1 — Single-shot RAG baseline.** Retrieve top 10 and answer with citations.
-- [ ] **AGT-2 · P0 · W1 — Typed schemas.** Pydantic `Evidence`, `Claim`, `Answer` and `Verdict`, with one repair retry.
+- [x] **AGT-2 · P0 · W1 — Typed schemas.** Pydantic `Evidence`, `Claim`, `Answer` and `Verdict`, with one repair retry.
 - [ ] **AGT-3 · P0 · W3 — Python calculator tool.** Deterministic, sandboxed, with a timeout.
 - [ ] **AGT-4 · P0 · W4 — Single agent.** A ReAct loop with all tools, with budgets of ≤ 25 calls, ≤ 150k tokens and ≤ 60 s.
   _Done when:_ it beats AGT-1 on the dev set, or the reason it doesn't is documented.

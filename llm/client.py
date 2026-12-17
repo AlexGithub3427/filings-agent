@@ -12,6 +12,9 @@
   stays comparable across reruns) but adds nothing to ``spent_usd``.
 - **Spend cap:** a client stops making new calls once ``spent_usd`` reaches
   ``MAX_SPEND_USD_PER_RUN``. Build one client per eval run.
+- **Structured output:** pass a Pydantic model as ``output_schema`` and the
+  response is constrained to its JSON schema (``output_config.format``). The
+  caller still validates it (``agents.schemas.parse_with_repair``).
 - **Tracing:** each call is a Langfuse generation (``llm.tracing``, OBS-2) with
   model, usage and actual spend (zero on a cache hit).
 """
@@ -26,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 import anthropic
+from pydantic import BaseModel
 
 from llm import tracing
 
@@ -103,7 +107,12 @@ class LLMClient:
         return self._sdk
 
     def complete(
-        self, model: str, system: str, user: str, effort: str = "medium"
+        self,
+        model: str,
+        system: str,
+        user: str,
+        effort: str = "medium",
+        output_schema: type[BaseModel] | None = None,
     ) -> Completion:
         """One model call, traced as a Langfuse generation (OBS-2)."""
         with tracing.observe(
@@ -111,9 +120,13 @@ class LLMClient:
             as_type="generation",
             model=model,
             input={"system": system, "user": user},
-            model_parameters={"effort": effort, "max_tokens": MAX_TOKENS},
+            model_parameters={
+                "effort": effort,
+                "max_tokens": MAX_TOKENS,
+                "output_schema": output_schema.__name__ if output_schema else None,
+            },
         ) as gen:
-            c = self._complete(model, system, user, effort)
+            c = self._complete(model, system, user, effort, output_schema)
             gen.update(
                 output=c.text,
                 model=c.model,
@@ -129,13 +142,24 @@ class LLMClient:
             )
             return c
 
-    def _complete(self, model: str, system: str, user: str, effort: str) -> Completion:
+    def _complete(
+        self,
+        model: str,
+        system: str,
+        user: str,
+        effort: str,
+        output_schema: type[BaseModel] | None,
+    ) -> Completion:
+        output_config: dict[str, Any] = {"effort": effort}
+        if output_schema is not None:
+            schema = anthropic.transform_schema(output_schema)
+            output_config["format"] = {"type": "json_schema", "schema": schema}
         request = {
             "model": model,
             "max_tokens": MAX_TOKENS,
             "system": system,
             "messages": [{"role": "user", "content": user}],
-            "output_config": {"effort": effort},
+            "output_config": output_config,
         }
         key = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
         path = self.cache_dir / key[:2] / f"{key}.json"

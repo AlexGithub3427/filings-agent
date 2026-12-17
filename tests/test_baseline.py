@@ -1,11 +1,13 @@
 """Tests for the AGT-1 single-shot RAG baseline, with a fake LLM: no network."""
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from agents.baseline import RagBaseline, build_user_message, parse_answer
+from agents.schemas import Answer
 from llm.client import Completion
 from retrieval.search import BM25, Hit, load_chunks
 
@@ -87,3 +89,53 @@ def test_unknown_retrieval_method_is_rejected() -> None:
     config = {**CONFIG, "retrieval": {"method": "dense", "top_k": 10}}
     with pytest.raises(ValueError, match="retrieval method"):
         RagBaseline(config, llm=FakeLLM(""), index=BM25([]))  # type: ignore[arg-type]
+
+
+class StructuredFakeLLM(FakeLLM):
+    def __init__(self, *texts: str) -> None:
+        super().__init__("")
+        self.texts = list(texts)
+        self.schemas: list[Any] = []
+
+    def complete(  # type: ignore[override]
+        self,
+        model: str,
+        system: str,
+        user: str,
+        effort: str,
+        output_schema: Any = None,
+    ) -> Completion:
+        self.calls.append((model, system, user, effort))
+        self.schemas.append(output_schema)
+        return Completion(self.texts.pop(0), model, "end_turn", 100, 10, 0, 0, 0.002)
+
+
+def test_structured_output_returns_answer_and_repairs_unretrieved_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(ROOT)
+    retrieved = "chunk:0000950170-25-100235:63"
+
+    def answer(eid: str) -> str:
+        claim = {"text": "Intelligent Cloud revenue", "evidence_ids": [eid]}
+        return json.dumps(
+            {"answer": "$106.3 billion", "claims": [claim], "abstained": False}
+        )
+
+    llm = StructuredFakeLLM(answer("chunk:0000950170-25-100235:999"), answer(retrieved))
+    config = {**CONFIG, "output": "structured", "prompts": {"answer": "answer_v2"}}
+    system = RagBaseline(config, llm=llm, index=BM25(load_chunks(FIXTURE)))  # type: ignore[arg-type]
+    a = system.answer("Microsoft Intelligent Cloud revenue fiscal 2025")
+
+    assert llm.schemas == [Answer, Answer]  # first cited an unretrieved chunk
+    assert (a.text, a.abstained, a.evidence_ids) == (
+        "$106.3 billion",
+        False,
+        [retrieved],
+    )
+    assert a.cost_usd == pytest.approx(0.004)
+
+
+def test_unknown_output_is_rejected() -> None:
+    with pytest.raises(ValueError, match="unknown output"):
+        RagBaseline({**CONFIG, "output": "xml"}, llm=FakeLLM(""), index=BM25([]))  # type: ignore[arg-type]

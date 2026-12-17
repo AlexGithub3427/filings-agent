@@ -9,5 +9,6 @@ retrieval:
 models:
   answer: claude-sonnet-5-5
 effort: medium
+output: text   # text | structured (AGT-2; see baseline_structured.yaml)
 prompts:
   answer: answer_v1

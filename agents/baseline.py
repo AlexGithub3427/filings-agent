@@ -1,8 +1,10 @@
 """AGT-1: single-shot RAG baseline. Retrieve the top k chunks, then answer once.
 
-No tools, no calculator, no retries on content: the floor every agent must beat.
-The model's free-text answer is parsed for citations (chunk evidence IDs) and for
-abstention ("Not in the filings." at the start).
+No tools, no calculator: the floor every agent must beat. With ``output: text``
+(the default) the model's free-text answer is parsed for citations (chunk evidence
+IDs) and for abstention ("Not in the filings." at the start). With ``output:
+structured`` the model returns an ``Answer`` (AGT-2), validated with one repair
+retry, that may cite only the retrieved chunks.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from agents.schemas import Answer, parse_with_repair
 from agents.system import SystemAnswer
 from llm import tracing
 from llm.client import LLMClient
@@ -53,6 +56,9 @@ class RagBaseline:
         self.top_k: int = retrieval["top_k"]
         self.model: str = config["models"]["answer"]
         self.effort: str = config.get("effort", "medium")
+        self.output: str = config.get("output", "text")
+        if self.output not in ("text", "structured"):
+            raise ValueError(f"unknown output {self.output!r}")
         prompt = PROMPTS_DIR / f"{config['prompts']['answer']}.md"
         self.system_prompt = prompt.read_text(encoding="utf-8")
         data_dir = Path(os.environ.get("DATA_DIR", "data"))
@@ -69,10 +75,17 @@ class RagBaseline:
             span.update(
                 output=[{"id": h.chunk_id, "score": round(h.score, 3)} for h in hits]
             )
-        c = self.llm.complete(
-            self.model,
-            self.system_prompt,
-            build_user_message(question, hits),
-            self.effort,
-        )
+        user = build_user_message(question, hits)
+        if self.output == "structured":
+            a, cost = parse_with_repair(
+                self.llm,
+                self.model,
+                self.system_prompt,
+                user,
+                Answer,
+                self.effort,
+                context={"allowed_ids": {h.chunk_id for h in hits}},
+            )
+            return SystemAnswer(a.answer, a.abstained, a.evidence_ids, cost)
+        c = self.llm.complete(self.model, self.system_prompt, user, self.effort)
         return parse_answer(c.text, c.cost_usd)
