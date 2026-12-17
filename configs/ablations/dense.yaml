@@ -1,0 +1,14 @@
+# RET-1: AGT-1 with dense search in place of BM25; everything else as baseline.yaml.
+# Vectors come from `make index` (cached by llm/client.py); needs VOYAGE_API_KEY.
+name: rag-dense
+system: rag
+retrieval:
+  method: dense   # bm25 | dense
+  top_k: 10
+models:
+  answer: claude-sonnet-5-5
+  embed: voyage-finance-2
+effort: medium
+output: text
+prompts:
+  answer: answer_v1

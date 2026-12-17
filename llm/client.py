@@ -17,6 +17,10 @@
   caller still validates it (``agents.schemas.parse_with_repair``).
 - **Tracing:** each call is a Langfuse generation (``llm.tracing``, OBS-2) with
   model, usage and actual spend (zero on a cache hit).
+- **Embeddings (RET-1):** ``embed`` calls Voyage in batches and caches one vector
+  per (model, input type, text), so a corpus is embedded once and a rebuilt
+  index or a repeated query makes no call. Its cost counts toward the spend cap;
+  a cache hit costs nothing.
 """
 
 from __future__ import annotations
@@ -29,6 +33,8 @@ from pathlib import Path
 from typing import Any
 
 import anthropic
+import voyageai
+import voyageai.error
 from pydantic import BaseModel
 
 from llm import tracing
@@ -45,6 +51,9 @@ PRICES: dict[str, tuple[float, float, float, float]] = {
     "claude-sonnet-5": (2.00, 10.00, 2.50, 0.20),
     "claude-haiku-5-5": (0.10, 0.50, 0.125, 0.01),
 }
+# USD per million input tokens.
+EMBED_PRICES: dict[str, float] = {"voyage-finance-2": 0.12}
+EMBED_BATCH = 64  # 64 chunks of <= ~1k tokens stay well under Voyage's per-request cap
 
 
 class FatalLLMError(RuntimeError):
@@ -73,6 +82,13 @@ class Completion:
     cached: bool = False
 
 
+@dataclass(frozen=True)
+class Embeddings:
+    vectors: list[list[float]]  # one per input text, in order
+    tokens: int  # tokens actually sent (cache hits count zero)
+    cost_usd: float
+
+
 def cost_usd(
     model: str, inp: int, out: int, cache_write: int, cache_read: int
 ) -> float:
@@ -90,6 +106,7 @@ class LLMClient:
         cache_dir: Path | None = None,
         max_spend_usd: float | None = None,
         sdk: Any = None,
+        embed_sdk: Any = None,
     ) -> None:
         self.cache_dir = cache_dir or Path(
             os.environ.get("LLM_CACHE_DIR", "data/cache/llm")
@@ -99,12 +116,75 @@ class LLMClient:
         )
         self.spent_usd = 0.0
         self._sdk = sdk
+        self._embed_sdk = embed_sdk
 
     @property
     def sdk(self) -> Any:
         if self._sdk is None:  # built lazily so cache hits need no credentials
             self._sdk = anthropic.Anthropic(max_retries=MAX_RETRIES, timeout=TIMEOUT_S)
         return self._sdk
+
+    @property
+    def embed_sdk(self) -> Any:
+        if self._embed_sdk is None:
+            if not os.environ.get("VOYAGE_API_KEY"):
+                raise FatalLLMError("no Voyage credentials: set VOYAGE_API_KEY in .env")
+            self._embed_sdk = voyageai.Client(
+                max_retries=MAX_RETRIES, timeout=TIMEOUT_S
+            )
+        return self._embed_sdk
+
+    def embed(self, model: str, texts: list[str], input_type: str) -> Embeddings:
+        """Embed ``texts`` as ``"document"`` or ``"query"``, one vector each."""
+        if model not in EMBED_PRICES:
+            raise KeyError(f"no price for model {model!r}; add it to EMBED_PRICES")
+        paths = []
+        for text in texts:
+            req = {"model": model, "input_type": input_type, "text": text}
+            key = hashlib.sha256(json.dumps(req, sort_keys=True).encode()).hexdigest()
+            paths.append(self.cache_dir / "embed" / key[:2] / f"{key}.json")
+        vectors: list[list[float] | None] = [
+            json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+            for p in paths
+        ]
+        missing = [i for i, v in enumerate(vectors) if v is None]
+        tokens, cost = 0, 0.0
+        with tracing.observe(
+            "embed",
+            as_type="embedding",
+            model=model,
+            input={"input_type": input_type, "texts": len(texts)},
+        ) as gen:
+            for start in range(0, len(missing), EMBED_BATCH):
+                batch = missing[start : start + EMBED_BATCH]
+                if self.spent_usd >= self.max_spend_usd:
+                    raise SpendCapExceeded(
+                        f"spent ${self.spent_usd:.2f} of ${self.max_spend_usd:.2f}"
+                    )
+                try:
+                    r = self.embed_sdk.embed(
+                        [texts[i] for i in batch],
+                        model=model,
+                        input_type=input_type,
+                        truncation=False,  # fail loudly rather than drop text
+                    )
+                except voyageai.error.AuthenticationError as err:
+                    raise FatalLLMError(str(err)) from err
+                batch_cost = r.total_tokens * EMBED_PRICES[model] / 1e6
+                tokens, cost = tokens + r.total_tokens, cost + batch_cost
+                self.spent_usd += batch_cost
+                for i, vec in zip(batch, r.embeddings, strict=True):
+                    vectors[i] = vec
+                    paths[i].parent.mkdir(parents=True, exist_ok=True)
+                    tmp = paths[i].with_suffix(".tmp")
+                    tmp.write_text(json.dumps(vec), encoding="utf-8")
+                    tmp.replace(paths[i])
+            gen.update(
+                usage_details={"input": tokens},
+                cost_details={"total": cost},
+                metadata={"cached": len(texts) - len(missing)},
+            )
+        return Embeddings([v for v in vectors if v is not None], tokens, cost)
 
     def complete(
         self,

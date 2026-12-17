@@ -4,7 +4,7 @@
 name: rag-bm25
 system: rag
 retrieval:
-  method: bm25   # bm25 only for now; dense (RET-1) is added as another method
+  method: bm25   # bm25 | dense (RET-1; see ablations/dense.yaml)
   top_k: 10
 models:
   answer: claude-sonnet-5-5

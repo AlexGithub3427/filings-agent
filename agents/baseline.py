@@ -19,7 +19,7 @@ from agents.schemas import Answer, parse_with_repair
 from agents.system import SystemAnswer
 from llm import tracing
 from llm.client import LLMClient
-from retrieval.search import BM25, Hit, load_chunks
+from retrieval.search import BM25, Dense, Hit, load_chunks
 
 PROMPTS_DIR = Path("llm/prompts")
 ABSTAIN_PREFIX = "not in the filings"
@@ -49,11 +49,12 @@ class RagBaseline:
         self,
         config: dict[str, Any],
         llm: LLMClient | None = None,
-        index: BM25 | None = None,
+        index: BM25 | Dense | None = None,
     ) -> None:
         retrieval = config["retrieval"]
-        if retrieval["method"] != "bm25":
-            raise ValueError(f"unknown retrieval method {retrieval['method']!r}")
+        self.method: str = retrieval["method"]
+        if self.method not in ("bm25", "dense"):
+            raise ValueError(f"unknown retrieval method {self.method!r}")
         self.top_k: int = retrieval["top_k"]
         self.model: str = config["models"]["answer"]
         self.effort: str = config.get("effort", "medium")
@@ -62,15 +63,23 @@ class RagBaseline:
             raise ValueError(f"unknown output {self.output!r}")
         prompt = PROMPTS_DIR / f"{config['prompts']['answer']}.md"
         self.system_prompt = prompt.read_text(encoding="utf-8")
-        data_dir = Path(os.environ.get("DATA_DIR", "data"))
-        self.index = index or BM25(load_chunks(data_dir))
         self.llm = llm or LLMClient()
+        self.index = index or self._build_index(config)
+
+    def _build_index(self, config: dict[str, Any]) -> BM25 | Dense:
+        chunks = load_chunks(Path(os.environ.get("DATA_DIR", "data")))
+        if self.method == "bm25":
+            return BM25(chunks)
+        model = config["models"]["embed"]
+        return Dense(
+            chunks, lambda texts, kind: self.llm.embed(model, texts, kind).vectors
+        )
 
     def answer(self, question: str) -> SystemAnswer:
         with tracing.observe(
             "retrieve",
             as_type="retriever",
-            input={"query": question, "method": "bm25", "top_k": self.top_k},
+            input={"query": question, "method": self.method, "top_k": self.top_k},
         ) as span:
             hits = self.index.search(question, self.top_k)
             span.update(

@@ -8,7 +8,7 @@ import pytest
 
 from agents.baseline import RagBaseline, build_user_message, parse_answer
 from agents.schemas import Answer
-from llm.client import Completion
+from llm.client import Completion, Embeddings
 from retrieval.search import BM25, Hit, load_chunks
 
 ROOT = Path(__file__).parent.parent
@@ -87,9 +87,36 @@ def test_answer_retrieves_top_k_and_passes_config(
 
 
 def test_unknown_retrieval_method_is_rejected() -> None:
-    config = {**CONFIG, "retrieval": {"method": "dense", "top_k": 10}}
+    config = {**CONFIG, "retrieval": {"method": "splade", "top_k": 10}}
     with pytest.raises(ValueError, match="retrieval method"):
         RagBaseline(config, llm=FakeLLM(""), index=BM25([]))  # type: ignore[arg-type]
+
+
+def test_dense_method_embeds_chunks_and_query_through_the_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setenv("DATA_DIR", str(FIXTURE))
+    calls: list[tuple[str, int, str]] = []
+
+    class EmbeddingFakeLLM(FakeLLM):
+        def embed(self, model: str, texts: list[str], kind: str) -> Embeddings:
+            calls.append((model, len(texts), kind))
+            vecs = [[t.lower().count("cloud") + 0.01, 1.0] for t in texts]
+            return Embeddings(vecs, 0, 0.0)
+
+    config = {
+        **CONFIG,
+        "retrieval": {"method": "dense", "top_k": 1},
+        "models": {"answer": "claude-sonnet-5-5", "embed": "voyage-finance-2"},
+    }
+    system = RagBaseline(config, llm=EmbeddingFakeLLM("x"))  # type: ignore[arg-type]
+    a = system.answer("cloud cloud cloud")
+    assert calls == [
+        ("voyage-finance-2", 4, "document"),
+        ("voyage-finance-2", 1, "query"),
+    ]
+    assert a.retrieved_ids == ["chunk:0000950170-25-100235:63"]
 
 
 class StructuredFakeLLM(FakeLLM):

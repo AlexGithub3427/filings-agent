@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from retrieval.search import BM25, load_chunks, tokenize
+from retrieval.search import BM25, Dense, load_chunks, tokenize
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rag"
 
@@ -50,3 +50,25 @@ def test_search_ranks_the_answering_chunk_first(
 def test_search_respects_k_and_skips_unmatched(index: BM25) -> None:
     assert len(index.search("Microsoft", k=1)) == 1
     assert index.search("zzzz qqqq") == []
+
+
+def fake_embed(texts: list[str], input_type: str) -> list[list[float]]:
+    """Counts of a few marker words: a stand-in embedding with known geometry."""
+    words = ["cloud", "china", "employ", "apple", "microsoft"]
+    return [[t.lower().count(w) + 0.01 for w in words] for t in texts]
+
+
+def test_dense_ranks_by_cosine_and_respects_k() -> None:
+    chunks = load_chunks(FIXTURE)
+    calls: list[str] = []
+
+    def embed(texts: list[str], input_type: str) -> list[list[float]]:
+        calls.append(input_type)
+        return fake_embed(texts, input_type)
+
+    dense = Dense(chunks, embed)
+    hits = dense.search("Apple sales in Greater China", k=2)
+    assert hits[0].chunk_id == "chunk:0000320193-23-000106:43"
+    assert len(hits) == 2 and hits[0].score >= hits[1].score
+    assert calls == ["document", "query"]
+    assert len(dense.search("anything", k=10)) == 4  # every chunk scores

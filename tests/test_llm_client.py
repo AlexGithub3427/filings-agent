@@ -115,3 +115,58 @@ def test_output_schema_sends_json_schema_format(tmp_path: Path) -> None:
     # the schema is part of the cache key: the same prompt without it is a miss
     assert not llm.complete("claude-sonnet-5-5", "s", "q", "low").cached
     assert "format" not in sdk.calls[1]["output_config"]
+
+
+class FakeVoyage:
+    """Embeds each text as [len(text), 1.0] and bills 10 tokens per text."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], dict[str, Any]]] = []
+
+    def embed(self, texts: list[str], **kwargs: Any) -> Any:
+        self.calls.append((texts, kwargs))
+        return SimpleNamespace(
+            embeddings=[[float(len(t)), 1.0] for t in texts],
+            total_tokens=10 * len(texts),
+        )
+
+
+def test_embed_batches_and_bills_only_uncached_texts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("llm.client.EMBED_BATCH", 2)
+    voyage = FakeVoyage()
+    llm = LLMClient(cache_dir=tmp_path, embed_sdk=voyage)
+    e = llm.embed("voyage-finance-2", ["a", "bb", "ccc"], "document")
+    assert e.vectors == [[1.0, 1.0], [2.0, 1.0], [3.0, 1.0]]
+    assert e.tokens == 30 and e.cost_usd == pytest.approx(30 * 0.12 / 1e6)
+    assert [texts for texts, _ in voyage.calls] == [["a", "bb"], ["ccc"]]
+    kwargs = voyage.calls[0][1]
+    assert kwargs["model"] == "voyage-finance-2" and kwargs["truncation"] is False
+    assert kwargs["input_type"] == "document"
+
+    # a new client on the same cache sends only the new text, keeping order
+    again = LLMClient(cache_dir=tmp_path, embed_sdk=(v2 := FakeVoyage()))
+    e2 = again.embed("voyage-finance-2", ["dddd", "a", "bb"], "document")
+    assert e2.vectors == [[4.0, 1.0], [1.0, 1.0], [2.0, 1.0]]
+    assert [texts for texts, _ in v2.calls] == [["dddd"]] and e2.tokens == 10
+    # input type is part of the key: the same text as a query is a miss
+    again.embed("voyage-finance-2", ["a"], "query")
+    assert v2.calls[-1][0] == ["a"]
+
+
+def test_embed_needs_a_key_and_a_price(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("VOYAGE_API_KEY", raising=False)
+    with pytest.raises(FatalLLMError, match="VOYAGE_API_KEY"):
+        LLMClient(cache_dir=tmp_path).embed("voyage-finance-2", ["a"], "query")
+    with pytest.raises(KeyError, match="no price"):
+        LLMClient(cache_dir=tmp_path).embed("voyage-unknown", ["a"], "query")
+
+
+def test_embed_respects_spend_cap(tmp_path: Path) -> None:
+    llm = LLMClient(cache_dir=tmp_path, max_spend_usd=1e-9, embed_sdk=FakeVoyage())
+    llm.embed("voyage-finance-2", ["a"], "query")  # spends past the tiny cap
+    with pytest.raises(SpendCapExceeded):
+        llm.embed("voyage-finance-2", ["b"], "query")
