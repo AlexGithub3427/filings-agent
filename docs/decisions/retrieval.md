@@ -2,7 +2,15 @@
 
 ## Status
 
-`retrieval/search.py` has BM25 over chunk header + text (D-RET-4), built in memory in about 1 s for 4,219 chunks; 6 tests in `tests/test_search.py`. It is AGT-1's retriever. Measured by EVL-4 on dev: chunk recall@10 0.65, MRR 0.354 over the 20 questions with chunk gold (D-EVL-15). Answer-bearing recall@10, which counts top-10 chunks that hold the gold figure or quote, is 0.71 on chunk gold and 0.58 on XBRL gold (D-EVL-16). RET-1 to RET-4 are judged on chunk answer-bearing recall@10, with ID recall and MRR as checks (D-EVL-17). RET-1 to RET-8 are not started.
+`retrieval/search.py` has two first-stage retrievers, chosen by `retrieval.method`:
+
+| Stage | State | Evidence |
+| --- | --- | --- |
+| BM25 (with AGT-1) | Built (2026-12-15) | Header + text (D-RET-4), built in memory in about 1 s for 4,219 chunks. Dev: chunk answer-bearing recall@10 0.708, ID recall@10 0.65, MRR 0.354 (D-EVL-15 to D-EVL-17). |
+| RET-1 · Dense search | Built and measured on dev (2026-12-17); not ticked | Voyage finance-2 over header + text (D-RET-5), `configs/ablations/dense.yaml`. Dev: chunk answer-bearing recall@10 0.95, ID recall@10 0.95, MRR 0.606; accuracy 0.537 vs 0.488. Not ticked: the shared acceptance criterion is the ablation table (EVL-8), which doesn't exist yet. |
+| RET-2 to RET-8 | Not started | |
+
+`configs/baseline.yaml` stays on BM25 so AGT-1's recorded results stay comparable; RET-3 (hybrid) decides the default retriever. Tests: `tests/test_search.py` (7), plus embedding tests in `tests/test_llm_client.py` and `tests/test_baseline.py`.
 
 ## Standing decisions (set at project setup)
 
@@ -32,7 +40,28 @@ _2026-12-15 · AGT-1, RET-1 to RET-4 · accepted · supersedes D-RET-1_
 **Rejected:** Dense first with Voyage (new dependency, API key and embedding cost before there is a baseline); dense first with a local BGE model (pulls in torch).
 **Revisit when:** RET-1 picks an embedder. Then `make index` should persist both indexes, and ING-6 gives them a build ID.
 
+### D-RET-5 · Dense search: Voyage finance-2 over header + text, vectors kept in the client's embedding cache
+_2026-12-17 · RET-1 · accepted_
+
+**Decision:** `retrieval.method: dense` embeds each chunk's header + text (the same text BM25 indexes, D-RET-4) with `voyage-finance-2` as a `document`, embeds the question as a `query`, and ranks all chunks by cosine similarity (exact search with numpy, no ANN index). The model is a config value, `models.embed`, so the runner records it. Embedding calls go through `LLMClient.embed` (batches of 64, SDK retries, `truncation=False`, cost toward the spend cap, a Langfuse `embedding` observation). It caches one vector per (model, input type, text) under `LLM_CACHE_DIR/embed/`. That cache *is* the stored index: `make index` (`ingest/index.py`) embeds every chunk once, and the system loads vectors from the cache at start. Changed chunk text gets a new key, so stored vectors can never go stale, and no separate index file or build ID is needed until ING-6. Chunks are not re-chunked with Voyage's tokenizer (D-ING-13), so chunk IDs and dev gold are unchanged.
+**Why:** On dev, against BM25 at the same commit (`20261217T083228Z_rag-bm25_9306b68` vs `20261217T083006Z_rag-dense_9306b68`, one run each):
+
+| Metric | BM25 | Dense | Δ |
+| --- | --- | --- | --- |
+| Chunk answer-bearing recall@10 (decides, D-EVL-17) | 0.708 | 0.95 | +0.24 |
+| Chunk ID recall@10 (n = 20) | 0.65 | 0.95 | +0.30 |
+| Chunk MRR | 0.354 | 0.606 | +0.25 |
+| XBRL answer-bearing recall@10 (n = 29) | 0.585 | 0.891 | +0.31 |
+| Accuracy (41 graded) | 0.488 | 0.537 | +2 questions |
+| Numeric within 1% | 0.40 | 0.457 | |
+| False abstention | 0.25 | 0.068 | |
+| Cost per run | $1.21 | $1.18 | |
+
+ID and answer-bearing recall move the same way, so dense isn't ranking copies over gold (D-EVL-17's check). The one chunk-gold miss is dev-012 (stock-split sentence, gold chunk 64 of JPM's 2024 10-K). Per question, there are no regressions. dev-010 and dev-019 (cross-year) flip to correct. Seven questions that BM25 abstained on now get an answer, but a wrong one: dev-006, 016, 020, 021, 022, 023, 027, all but one tagged calculation and four of them cross-company. Better retrieval turns "not found" into failed arithmetic, which is AGT-3's job (calculator), not retrieval's. By tag, cross-year rises 0.18 → 0.36 and calculation 0 → 0.06; every other tag is unchanged. With n = 20 chunk-gold questions, +0.24 is worth about 5 questions. Retrieval is deterministic, so the uncertainty comes from the small sample, not from run-to-run variation. The accuracy gain (2 of 41) is within noise.
+Cost and latency: embedding the corpus once took 3.03M tokens, $0.36 and 606 s, rate-limited. A query embedding costs about $0.000003 and is not added to per-question cost. Dense adds about 0.13 s per question (one Voyage call) and 2.8 s at start to read 4,219 cached vectors. The run's p50 latency of 2.1 s is mostly the answer call. The BM25 run's 0.015 s p50 means every answer came from the LLM cache, so the two latencies are not comparable.
+**Rejected:** Local BGE through fastembed (truncates at 512 tokens, so the tail of long chunks would be lost unless we re-chunk and re-number chunk IDs). OpenAI text-embedding-3-small (general-purpose, 8k context). A separate `.npy` index file (a second copy of the same vectors that can go stale). An ANN index (one matrix product over 4k × 1024 vectors is small next to the 0.13 s Voyage call; reconsider at ING-4's ~30k chunks).
+**Revisit when:** ING-4 grows the corpus about 7× (start-up then reads about 30k cache files; a packed matrix file may be worth it). Also if RET-3's fusion shows BM25 adds nothing over dense.
+
 ## Open questions
 
-- Embedding model (RET-1). Choosing it fixes the tokenizer and re-numbers chunk IDs (D-ING-10).
 - Local BGE reranker or Cohere Rerank (`.env.example` allows either).

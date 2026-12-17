@@ -80,7 +80,7 @@ _2026-12-13 · ING-3 · accepted_
 **Rejected:** Fixed-size sliding windows (split sub-sections and tables mid-way); one chunk per sub-section (unbounded size, and many tiny chunks from one-line sections).
 
 ### D-ING-10 · Token counts estimated at 4 characters per token
-_2026-12-13 · ING-3 · revisit_
+_2026-12-13 · ING-3 · superseded by D-ING-13_
 
 **Decision:** `count_tokens = ceil(len(text) / 4)`.
 **Why:** No embedding model is chosen yet, so there's no tokenizer to match.
@@ -98,6 +98,13 @@ _2026-12-13 · ING-3 · accepted_
 **Decision:** `chunk:{accession}:{n}`, with n counting from 0 through the filing.
 **Why:** Stable and readable for a fixed chunker config, and matches the evidence-ID convention in CLAUDE.md.
 **Consequence:** IDs shift whenever chunking changes; gold evidence carries quotes to survive that (D-EVL-2).
+
+### D-ING-13 · Keep the 4-characters-per-token estimate after choosing Voyage; no re-chunk
+_2026-12-17 · ING-3, RET-1 · accepted · supersedes D-ING-10_
+
+**Decision:** `count_tokens` stays `ceil(len(text) / 4)`. Chunks are not rebuilt with Voyage's tokenizer, so chunk IDs and dev gold evidence are unchanged.
+**Why:** RET-1 chose `voyage-finance-2` (D-RET-5). Its context is 32k tokens, so the 400–800 size limit is about retrieval granularity, not about fitting the embedder. Voyage counted 3,031,200 tokens for the 4,219 chunks (header + text), against 2,730,422 estimated: an 11% undercount, so the largest chunk is about 900 real tokens. Re-chunking would re-number every chunk ID (D-ING-12) to move chunk sizes by about 10%.
+**Revisit when:** an embedder or reranker with a context near 1k tokens is used (a 512-token cross-encoder in RET-4 would truncate chunks).
 
 ## Open issues
 
