@@ -13,7 +13,13 @@ from llm import client
 from llm.client import LLMClient
 from retrieval import index_id
 from retrieval.index_id import build_id, chunk_set_hash, index_spec, load_manifest
-from retrieval.search import BM25, Dense, document_text, load_chunks
+from retrieval.search import (
+    BM25,
+    RETRIEVAL_VERSION,
+    Dense,
+    document_text,
+    load_chunks,
+)
 from tests.test_llm_client import FakeVoyage
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rag"
@@ -34,37 +40,51 @@ def ids(data_dir: Path, model: str = "voyage-finance-2") -> tuple[str, str]:
     )
 
 
-def test_retrieval_version_pins_search_output() -> None:
-    """If this fails, search behavior changed: bump RETRIEVAL_VERSION in
-    retrieval/search.py, then update the golden values here."""
-    chunks = load_chunks(FIXTURE)
-    docs = "\n".join(document_text(c) for c in chunks)
-    assert hashlib.sha256(docs.encode()).hexdigest()[:12] == "6f2d55ac45c0"
-    hits = BM25(chunks).search("Apple Greater China net sales renminbi", 4)
-    assert [(h.chunk_id, round(h.score, 6)) for h in hits] == [
+# Golden search output per RETRIEVAL_VERSION, on the fixture chunks. When search
+# behavior changes, bump RETRIEVAL_VERSION and add an entry under the new version;
+# never edit an existing entry, so new goldens without a bump fail with KeyError.
+QUERY = "Apple Greater China net sales renminbi"
+DOCS_SHA = {1: "6f2d55ac45c0"}
+BM25_GOLDEN = {
+    1: [
         ("chunk:0000320193-23-000106:43", 9.631956),
         ("chunk:0000320193-23-000106:0", 1.42557),
         ("chunk:0000950170-25-100235:63", 0.677356),
         ("chunk:0000950170-25-100235:10", 0.622362),
     ]
+}
+DENSE_GOLDEN = {
+    1: [
+        ("chunk:0000320193-23-000106:43", 0.964535),
+        ("chunk:0000950170-25-100235:10", 0.950132),
+        ("chunk:0000950170-25-100235:63", 0.94848),
+        ("chunk:0000320193-23-000106:0", 0.94236),
+    ]
+}
+
+
+def test_retrieval_version_pins_search_output() -> None:
+    chunks = load_chunks(FIXTURE)
+    docs = "\n".join(document_text(c) for c in chunks)
+    assert hashlib.sha256(docs.encode()).hexdigest()[:12] == DOCS_SHA[RETRIEVAL_VERSION]
+    hits = BM25(chunks).search(QUERY, 4)
+    assert [(h.chunk_id, round(h.score, 6)) for h in hits] == BM25_GOLDEN[
+        RETRIEVAL_VERSION
+    ]
 
 
 def test_retrieval_version_pins_dense_output() -> None:
-    """Pins Dense's normalization, input types and ranking with a deterministic fake
-    embedder. If this fails, bump RETRIEVAL_VERSION, then update the golden values."""
+    """Pins Dense's normalization, input types and ranking with a deterministic
+    fake embedder."""
 
     def embed(texts: list[str], kind: str) -> list[list[float]]:
         return [
             [t.lower().count(c) + (kind == "query") for c in "aeiost$0"] for t in texts
         ]
 
-    dense = Dense(load_chunks(FIXTURE), embed)
-    hits = dense.search("Apple Greater China net sales renminbi", 4)
-    assert [(h.chunk_id, round(h.score, 6)) for h in hits] == [
-        ("chunk:0000320193-23-000106:43", 0.964535),
-        ("chunk:0000950170-25-100235:10", 0.950132),
-        ("chunk:0000950170-25-100235:63", 0.94848),
-        ("chunk:0000320193-23-000106:0", 0.94236),
+    hits = Dense(load_chunks(FIXTURE), embed).search(QUERY, 4)
+    assert [(h.chunk_id, round(h.score, 6)) for h in hits] == DENSE_GOLDEN[
+        RETRIEVAL_VERSION
     ]
 
 
@@ -77,8 +97,11 @@ def test_id_is_stable_on_unchanged_inputs(data_dir: Path) -> None:
 
 def test_id_changes_with_chunk_text(data_dir: Path) -> None:
     bm25, dense = ids(data_dir)
-    f = next((data_dir / "chunks").rglob("*.jsonl"))
-    f.write_text(f.read_text(encoding="utf-8").replace("net sales", "revenue", 1))
+    f = data_dir / "chunks" / "AAPL" / "0000320193-23-000106.jsonl"
+    text = f.read_text(encoding="utf-8")
+    edited = text.replace("net sales", "revenue", 1)
+    assert edited != text
+    f.write_text(edited, encoding="utf-8", newline="")
     new_bm25, new_dense = ids(data_dir)
     assert new_bm25 != bm25 and new_dense != dense
 
@@ -93,7 +116,7 @@ def test_id_changes_with_retrieval_version_and_bm25_params(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bm25, dense = ids(data_dir)
-    monkeypatch.setattr(index_id, "RETRIEVAL_VERSION", 2)
+    monkeypatch.setattr(index_id, "RETRIEVAL_VERSION", RETRIEVAL_VERSION + 1)
     assert all(a != b for a, b in zip(ids(data_dir), (bm25, dense), strict=True))
     monkeypatch.undo()
     monkeypatch.setattr(index_id, "BM25_K1", 1.2)

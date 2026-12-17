@@ -28,8 +28,8 @@ _TOKEN = re.compile(r"[a-z0-9]+")
 # Bump when tokenize, document_text, BM25 or Dense scoring, or the embedding
 # request in llm/client.py (input types, truncation, dimensions) changes what
 # search returns; it is part of every index build ID (ING-6). tests/test_index_id.py
-# pins BM25 and Dense output on fixtures and fails until this is bumped and the
-# golden values are updated. The embedding request itself is not pinned there.
+# keeps golden BM25 and Dense output per version: bump this and add the new
+# version's goldens there. The embedding request itself is not pinned there.
 RETRIEVAL_VERSION = 1
 BM25_K1 = 1.5
 BM25_B = 0.75
