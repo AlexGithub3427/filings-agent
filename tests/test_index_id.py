@@ -185,3 +185,12 @@ def test_build_records_bm25_even_when_embedding_fails(
     with pytest.raises(client.FatalLLMError, match="Voyage"):
         build_index.build(data_dir, "voyage-finance-2", llm)
     assert set(load_manifest(data_dir)) == {ids(data_dir)[0]}
+
+
+def test_unreadable_manifest_warns_and_reads_as_empty(
+    data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (data_dir / "index").mkdir()
+    (data_dir / "index" / "manifest.json").write_text('{"bm25-4bafd3fad7eb": {')
+    assert load_manifest(data_dir) == {}
+    assert "unreadable index manifest" in capsys.readouterr().out

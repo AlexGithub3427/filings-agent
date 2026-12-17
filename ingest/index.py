@@ -43,7 +43,9 @@ def record(
     manifest.setdefault(bid, {**spec, **stats})
     path = manifest_path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)  # atomic: an interrupted build never leaves broken JSON
 
 
 def build(data_dir: Path, model: str, llm: Any) -> dict[str, Any]:

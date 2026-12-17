@@ -61,9 +61,14 @@ def manifest_path(data_dir: Path) -> Path:
 
 
 def load_manifest(data_dir: Path) -> dict[str, Any]:
-    """``{build_id: entry}``; empty if ``make index`` has never run."""
+    """``{build_id: entry}``; empty if ``make index`` has never run, or, with a
+    warning, if the file is unreadable (a manifest problem only warns, D-ING-15)."""
     path = manifest_path(data_dir)
     if not path.is_file():
         return {}
-    builds: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        builds: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        print(f"warning: unreadable index manifest {path} ({e}); treating it as empty")
+        return {}
     return builds
