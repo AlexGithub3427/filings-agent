@@ -12,6 +12,8 @@
   stays comparable across reruns) but adds nothing to ``spent_usd``.
 - **Spend cap:** a client stops making new calls once ``spent_usd`` reaches
   ``MAX_SPEND_USD_PER_RUN``. Build one client per eval run.
+- **Tracing:** each call is a Langfuse generation (``llm.tracing``, OBS-2) with
+  model, usage and actual spend (zero on a cache hit).
 """
 
 from __future__ import annotations
@@ -24,6 +26,8 @@ from pathlib import Path
 from typing import Any
 
 import anthropic
+
+from llm import tracing
 
 MAX_RETRIES = 4
 TIMEOUT_S = 120.0
@@ -101,6 +105,31 @@ class LLMClient:
     def complete(
         self, model: str, system: str, user: str, effort: str = "medium"
     ) -> Completion:
+        """One model call, traced as a Langfuse generation (OBS-2)."""
+        with tracing.observe(
+            "llm",
+            as_type="generation",
+            model=model,
+            input={"system": system, "user": user},
+            model_parameters={"effort": effort, "max_tokens": MAX_TOKENS},
+        ) as gen:
+            c = self._complete(model, system, user, effort)
+            gen.update(
+                output=c.text,
+                model=c.model,
+                usage_details={
+                    "input": c.input_tokens,
+                    "output": c.output_tokens,
+                    "cache_read_input_tokens": c.cache_read_tokens,
+                    "cache_creation_input_tokens": c.cache_write_tokens,
+                },
+                # actual spend: a cache hit cost nothing this time
+                cost_details={"total": 0.0 if c.cached else c.cost_usd},
+                metadata={"cached": c.cached, "original_cost_usd": c.cost_usd},
+            )
+            return c
+
+    def _complete(self, model: str, system: str, user: str, effort: str) -> Completion:
         request = {
             "model": model,
             "max_tokens": MAX_TOKENS,

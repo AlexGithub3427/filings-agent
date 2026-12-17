@@ -8,6 +8,8 @@ Each run writes ``evals/results/{split}/{run_id}/``:
   files with their hashes, dataset hash, and metrics overall and by tag.
 - ``answers.jsonl``: one graded row per question per repeat. Rows carry question
   IDs only, never question text, so held-out questions never enter the repo.
+  Each row has the question's Langfuse ``trace_id`` (OBS-2; null when tracing is
+  off, and always on the held-out split).
 
 Grading: numeric answers use the numeric grader (EVL-3); abstain questions are
 correct when the system abstains. Text answers stay ungraded (``correct: null``)
@@ -35,6 +37,7 @@ from agents.baseline import RagBaseline
 from agents.system import AlwaysAbstain, System, SystemAnswer
 from evals.dataset import Question, load
 from evals.graders import grade_numeric
+from llm import tracing
 from llm.client import FatalLLMError
 
 SYSTEMS: dict[str, Callable[[dict[str, Any]], System]] = {
@@ -113,21 +116,37 @@ def grade(q: Question, text: str, abstained: bool) -> bool | None:
 
 
 def run_questions(
-    system: System, questions: list[Question], repeats: int
+    system: System,
+    questions: list[Question],
+    repeats: int,
+    run_id: str = "",
+    tags: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     rows = []
     for repeat in range(repeats):
         for q in questions:
-            start = time.perf_counter()
-            error = None
-            try:
-                a = system.answer(q.question)
-            except FatalLLMError:
-                raise
-            except Exception as err:  # noqa: BLE001  one failure must not end the run
-                a, error = SystemAnswer(""), repr(err)
-            latency = round(time.perf_counter() - start, 3)
-            correct = False if error else grade(q, a.text, a.abstained)
+            with tracing.question_trace(run_id, q.id, repeat, tags or []) as trace:
+                start = time.perf_counter()
+                error = None
+                try:
+                    a = system.answer(q.question)
+                except FatalLLMError:
+                    raise
+                except Exception as err:  # noqa: BLE001  one failure must not end the run
+                    a, error = SystemAnswer(""), repr(err)
+                latency = round(time.perf_counter() - start, 3)
+                correct = False if error else grade(q, a.text, a.abstained)
+                trace.update(
+                    input=q.question,
+                    output=a.text,
+                    level="ERROR" if error else None,
+                    status_message=error,
+                    metadata={"abstained": a.abstained, "evidence_ids": a.evidence_ids},
+                )
+                if correct is not None:
+                    trace.score_trace(
+                        name="correct", value=float(correct), data_type="BOOLEAN"
+                    )
             rows.append(
                 {
                     "id": q.id,
@@ -139,6 +158,7 @@ def run_questions(
                     "cost_usd": a.cost_usd,
                     "latency_s": latency,
                     "error": error,
+                    "trace_id": trace.trace_id,
                 }
             )
     return rows
@@ -234,8 +254,15 @@ def main(argv: list[str] | None = None) -> int:
     if dirty:
         print("warning: uncommitted changes; this run is not reproducible from its SHA")
 
+    if args.split != "dev":
+        tracing.disable()  # held-out questions never leave the machine via traces
     system = SYSTEMS[config["system"]](config)
-    rows = run_questions(system, questions, args.repeats)
+    try:
+        rows = run_questions(
+            system, questions, args.repeats, run_id, [config["name"], args.split]
+        )
+    finally:
+        tracing.flush()
     run = {
         "run_id": run_id,
         "split": args.split,

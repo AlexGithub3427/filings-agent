@@ -61,7 +61,7 @@ Each feature has an ID, a target week, a priority and acceptance criteria. Tick 
 ## 5. Observability and reliability (weeks 1–5)
 
 - [x] **OBS-1 · P0 · W1 — LLM client.** Retries with backoff, timeouts, response cache, cost tracking.
-- [ ] **OBS-2 · P0 · W1 — Tracing.** A Langfuse span per step and tool call, tagged with eval run and question ID.
+- [x] **OBS-2 · P0 · W1 — Tracing.** A Langfuse span per step and tool call, tagged with eval run and question ID.
 - [ ] **OBS-3 · P1 · W5 — Cost and latency report.** p50/p95 latency, cost per query and calls per query, for each config.
 - [ ] **OBS-4 · P1 · W5 — Prompt-injection hygiene.** Filing text is delimited and treated as data; a test case covers it.
 

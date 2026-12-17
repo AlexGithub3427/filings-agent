@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from agents.system import SystemAnswer
+from llm import tracing
 from llm.client import LLMClient
 from retrieval.search import BM25, Hit, load_chunks
 
@@ -59,7 +60,15 @@ class RagBaseline:
         self.llm = llm or LLMClient()
 
     def answer(self, question: str) -> SystemAnswer:
-        hits = self.index.search(question, self.top_k)
+        with tracing.observe(
+            "retrieve",
+            as_type="retriever",
+            input={"query": question, "method": "bm25", "top_k": self.top_k},
+        ) as span:
+            hits = self.index.search(question, self.top_k)
+            span.update(
+                output=[{"id": h.chunk_id, "score": round(h.score, 3)} for h in hits]
+            )
         c = self.llm.complete(
             self.model,
             self.system_prompt,

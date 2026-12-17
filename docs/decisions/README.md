@@ -8,7 +8,7 @@ One file per feature category. Each file records what has been built, and the de
 | Retrieval | [retrieval.md](retrieval.md) | BM25 stage (with AGT-1) |
 | Agents | [agents.md](agents.md) | AGT-1 |
 | Evaluation | [evaluation.md](evaluation.md) | EVL-1, EVL-2, EVL-3 |
-| Observability and reliability | [observability.md](observability.md) | OBS-1 |
+| Observability and reliability | [observability.md](observability.md) | OBS-1, OBS-2 |
 | Demo | [demo.md](demo.md) | none |
 | Write-up | [writeup.md](writeup.md) | none |
 
