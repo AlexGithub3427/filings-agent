@@ -13,7 +13,7 @@ from llm import client
 from llm.client import LLMClient
 from retrieval import index_id
 from retrieval.index_id import build_id, chunk_set_hash, index_spec, load_manifest
-from retrieval.search import BM25, document_text, load_chunks
+from retrieval.search import BM25, Dense, document_text, load_chunks
 from tests.test_llm_client import FakeVoyage
 
 FIXTURE = Path(__file__).parent / "fixtures" / "rag"
@@ -46,6 +46,25 @@ def test_retrieval_version_pins_search_output() -> None:
         ("chunk:0000320193-23-000106:0", 1.42557),
         ("chunk:0000950170-25-100235:63", 0.677356),
         ("chunk:0000950170-25-100235:10", 0.622362),
+    ]
+
+
+def test_retrieval_version_pins_dense_output() -> None:
+    """Pins Dense's normalization, input types and ranking with a deterministic fake
+    embedder. If this fails, bump RETRIEVAL_VERSION, then update the golden values."""
+
+    def embed(texts: list[str], kind: str) -> list[list[float]]:
+        return [
+            [t.lower().count(c) + (kind == "query") for c in "aeiost$0"] for t in texts
+        ]
+
+    dense = Dense(load_chunks(FIXTURE), embed)
+    hits = dense.search("Apple Greater China net sales renminbi", 4)
+    assert [(h.chunk_id, round(h.score, 6)) for h in hits] == [
+        ("chunk:0000320193-23-000106:43", 0.964535),
+        ("chunk:0000950170-25-100235:10", 0.950132),
+        ("chunk:0000950170-25-100235:63", 0.94848),
+        ("chunk:0000320193-23-000106:0", 0.94236),
     ]
 
 
@@ -97,7 +116,10 @@ def test_chunk_set_hash_tracks_chunk_content(tmp_path: Path) -> None:
     first = chunk_set_hash(tmp_path)
     assert first == chunk_set_hash(tmp_path)
     f.write_text("two\n")
-    assert chunk_set_hash(tmp_path) != first
+    second = chunk_set_hash(tmp_path)
+    assert second != first
+    (tmp_path / "chunks" / "AAPL" / "desktop.ini").write_text("[.ShellClassInfo]")
+    assert chunk_set_hash(tmp_path) == second  # load_chunks reads only *.jsonl
 
 
 def test_build_writes_manifest_and_rerun_makes_no_calls(
@@ -130,3 +152,13 @@ def test_build_with_a_second_model_adds_an_entry(
     manifest = build_index.build(data_dir, "voyage-3-large", llm)
     assert len(manifest) == 3
     assert ids(data_dir, "voyage-3-large")[1] in manifest
+
+
+def test_build_records_bm25_even_when_embedding_fails(
+    data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("VOYAGE_API_KEY", raising=False)
+    llm = LLMClient(cache_dir=tmp_path / "cache")
+    with pytest.raises(client.FatalLLMError, match="Voyage"):
+        build_index.build(data_dir, "voyage-finance-2", llm)
+    assert set(load_manifest(data_dir)) == {ids(data_dir)[0]}

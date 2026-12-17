@@ -9,7 +9,7 @@
 | ING-3 · Structure-aware chunker | Done (2026-12-13) | 4,219 chunks; 3,930 (93%) are 400–800 tokens, none above 800. 13 tests in `tests/test_chunk.py`. |
 | ING-4 · Scale corpus | Not started | |
 | ING-5 · Table extraction | Not started | |
-| ING-6 · Index versioning | Done (2026-12-17) | `make index` writes `data/index/manifest.json` with one build ID per method (`bm25-4bafd3fad7eb`, `dense-f7002a421443`); a rerun keeps both IDs and makes no embedding calls. `run.json` records `index_id` and the index spec (D-ING-14). 9 tests in `tests/test_index_id.py`, 1 in `tests/test_run.py`. |
+| ING-6 · Index versioning | Done (2026-12-17) | `make index` writes `data/index/manifest.json` with one build ID per method (`bm25-4bafd3fad7eb`, `dense-f7002a421443`); a rerun keeps both IDs and makes no embedding calls. `run.json` records `index_id` and the index spec (D-ING-14). 11 tests in `tests/test_index_id.py`, 1 in `tests/test_run.py`. |
 
 Current corpus: AAPL, MSFT, WMT, JPM, CVX, four most recent 10-Ks each (`configs/tickers.txt`). On disk: raw 165 MB, parsed 11 MB, chunks 13 MB.
 
@@ -107,17 +107,17 @@ _2026-12-17 · ING-3, RET-1 · accepted · supersedes D-ING-10_
 **Revisit when:** an embedder or reranker with a context near 1k tokens is used (a 512-token cross-encoder in RET-4 would truncate chunks).
 
 ### D-ING-14 · Index build IDs: one per retrieval method, `{method}-{12 hex}` over chunks, code version and method parameters
-_2026-12-17 · ING-6 · accepted · supersedes D-EVL-13_
+_2026-12-17 · ING-6 · accepted · supersedes D-EVL-13 (its index ID; D-EVL-18 restates its held-out path)_
 
 **Decision:** Each retrieval index has a build ID, `{method}-{12 hex}`, such as `bm25-4bafd3fad7eb` or `dense-f7002a421443`. The hex is a SHA-256 over the canonical JSON of the index spec:
-- `chunks`: the D-EVL-13 chunk-set hash (every file under `$DATA_DIR/chunks`)
+- `chunks`: the D-EVL-13 chunk-set hash, narrowed to the `*.jsonl` files `load_chunks` reads, so a stray file such as OneDrive's `desktop.ini` can't change it. On the current corpus it is unchanged (`bd65ed107cd7`).
 - `retrieval_version`: `RETRIEVAL_VERSION` in `retrieval/search.py`, a constant bumped by hand
 - `method`
 - for BM25, `params` `{k1, b}`; for dense, `embed_model`
 
-`top_k` is a query-time setting and stays out of the spec, since `run.json` already records it in the config. `make index` (`ingest/index.py`) writes `$DATA_DIR/index/manifest.json`, keyed by build ID. Each entry holds its spec, created time and chunk count, plus build seconds for BM25, and tokens, cost and build seconds for dense. An ID already in the manifest keeps its first entry. The runner recomputes the ID from the current chunks and config, rather than reading it from the manifest. It records `index_id` and an `index` block (the spec, plus `in_manifest`) in `run.json`. Systems that retrieve nothing (the abstain floor) record null for both. Code is in `retrieval/index_id.py`.
+`top_k` is a query-time setting and stays out of the spec, since `run.json` already records it in the config. `make index` (`ingest/index.py`) writes `$DATA_DIR/index/manifest.json`, keyed by build ID. Each entry holds its spec, created time and chunk count, plus build seconds for BM25, and tokens, cost and build seconds for dense. An ID already in the manifest keeps its first entry. BM25 is written to the manifest before the dense embed, so a failed embed (no Voyage key, the spend cap) still records BM25. The runner recomputes the ID from the current chunks and config, rather than reading it from the manifest. It records `index_id` and an `index` block (the spec, plus `in_manifest`) in `run.json`. Systems that retrieve nothing (the abstain floor) record null for both. Code is in `retrieval/index_id.py`.
 
-**Why:** The D-EVL-13 hash gave the same ID to runs on the same chunks with different embedding models, tokenizers or BM25 parameters. Making the ID per method means re-embedding with a second model leaves BM25 runs' IDs alone. A hand-bumped version changes only when behavior does. A test pins `tokenize`, `document_text` and BM25 scores on fixture chunks (`test_retrieval_version_pins_search_output`), so a behavior change without a bump fails `make test`. The method prefix keeps new IDs apart from the bare 12-hex chunk hashes in older results, and the `chunks` field lets a new run be lined up with old ones.
+**Why:** The D-EVL-13 hash gave the same ID to runs on the same chunks with different embedding models, tokenizers or BM25 parameters. Making the ID per method means re-embedding with a second model leaves BM25 runs' IDs alone. A hand-bumped version changes only when behavior does. Tests pin `tokenize`, `document_text`, BM25 scores and Dense rankings (with a deterministic fake embedder, so normalization and input types are covered) on fixture chunks. A behavior change in `retrieval/search.py` without a bump then fails `make test`. Changes to the embedding request in `llm/client.py` (truncation, dimensions) are not pinned there; the comment on `RETRIEVAL_VERSION` says they need a bump too. The method prefix keeps new IDs apart from the bare 12-hex chunk hashes in older results, and the `chunks` field lets a new run be lined up with old ones.
 
 **Eval:** behavior is unchanged. Clean dev runs `20261217T091343Z_rag-bm25_c812e2b` (`bm25-4bafd3fad7eb`) and `20261217T091351Z_rag-dense_c812e2b` (`dense-f7002a421443`) match `20261217T083228Z_rag-bm25_9306b68` and `20261217T083006Z_rag-dense_9306b68` on every metric except latency, which is near zero because answers came from the LLM cache. Per-question correctness and retrieved IDs match too. Both new runs are on chunk set `bd65ed107cd7`, the same index ID the old runs recorded. The first `make index` recorded 0 tokens and $0 for the dense build, since RET-1 had already cached every vector. A rerun printed `unchanged` for both IDs and made no embedding calls.
 

@@ -21,12 +21,14 @@ from retrieval.search import BM25_B, BM25_K1, RETRIEVAL_VERSION
 
 
 def chunk_set_hash(data_dir: Path) -> str | None:
-    """Hash of every chunk file's path and bytes (the D-EVL-13 ID), or None."""
+    """Hash of the path and bytes of every chunk file ``load_chunks`` reads
+    (``*.jsonl``), or None. Other files, such as OneDrive's ``desktop.ini``, are
+    ignored. Equals the D-EVL-13 ID when the folder holds only chunk files."""
     chunks = data_dir / "chunks"
     if not chunks.is_dir():
         return None
     h = hashlib.sha256()
-    for f in sorted(p for p in chunks.rglob("*") if p.is_file()):
+    for f in sorted(chunks.rglob("*.jsonl")):
         h.update(f.relative_to(chunks).as_posix().encode() + b"\0")
         h.update(f.read_bytes())
     return h.hexdigest()[:12]

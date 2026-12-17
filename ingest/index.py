@@ -31,8 +31,26 @@ from retrieval.index_id import (
 from retrieval.search import BM25, document_text, load_chunks
 
 
+def record(
+    data_dir: Path,
+    manifest: dict[str, Any],
+    spec: dict[str, Any],
+    stats: dict[str, Any],
+) -> None:
+    """Add the build under its ID unless already there, then save the manifest."""
+    bid = build_id(spec)
+    print(f"{bid}  {'unchanged' if bid in manifest else 'new'}")
+    manifest.setdefault(bid, {**spec, **stats})
+    path = manifest_path(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
 def build(data_dir: Path, model: str, llm: Any) -> dict[str, Any]:
-    """Build (or verify) the BM25 and dense indexes; return the updated manifest."""
+    """Build (or verify) the BM25 and dense indexes; return the updated manifest.
+
+    BM25 is recorded before embedding, so a failed embed (no Voyage key, the
+    spend cap) still leaves BM25 configs with a manifest entry."""
     chunks = load_chunks(data_dir)
     chunks_sha = chunk_set_hash(data_dir)
     if not chunks or chunks_sha is None:
@@ -42,36 +60,28 @@ def build(data_dir: Path, model: str, llm: Any) -> dict[str, Any]:
 
     started = time.monotonic()
     BM25(chunks)
-    bm25 = index_spec(chunks_sha, "bm25", None)
-    entries = {
-        build_id(bm25): {
-            **bm25,
-            "created_at": now,
-            "n_chunks": len(chunks),
-            "build_seconds": round(time.monotonic() - started, 2),
-        }
-    }
+    stats = {"created_at": now, "n_chunks": len(chunks)}
+    record(
+        data_dir,
+        manifest,
+        index_spec(chunks_sha, "bm25", None),
+        {**stats, "build_seconds": round(time.monotonic() - started, 2)},
+    )
 
     started = time.monotonic()
     e = llm.embed(model, [document_text(c) for c in chunks], "document")
-    dense = index_spec(chunks_sha, "dense", model)
-    entries[build_id(dense)] = {
-        **dense,
-        "created_at": now,
-        "n_chunks": len(chunks),
-        "tokens": e.tokens,
-        "cost_usd": round(e.cost_usd, 4),
-        "build_seconds": round(time.monotonic() - started, 2),
-    }
-
-    for bid, entry in entries.items():
-        state = "unchanged" if bid in manifest else "new"
-        manifest.setdefault(bid, entry)
-        print(f"{bid}  {state}  {len(chunks)} chunks")
-    print(f"{model}: {e.tokens} tokens sent, ${e.cost_usd:.4f}")
-    path = manifest_path(data_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    record(
+        data_dir,
+        manifest,
+        index_spec(chunks_sha, "dense", model),
+        {
+            **stats,
+            "tokens": e.tokens,
+            "cost_usd": round(e.cost_usd, 4),
+            "build_seconds": round(time.monotonic() - started, 2),
+        },
+    )
+    print(f"{len(chunks)} chunks; {model}: {e.tokens} tokens sent, ${e.cost_usd:.4f}")
     return manifest
 
 

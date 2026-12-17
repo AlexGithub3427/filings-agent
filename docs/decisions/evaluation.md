@@ -114,7 +114,7 @@ _2026-12-15 · EVL-2 · accepted_
 **Rejected:** One JSON file per run (large and awkward to diff); refusing dirty runs (blocks quick iteration; the flag is enough to spot them).
 
 ### D-EVL-13 · Index ID is a hash of `data/chunks` until ING-6
-_2026-12-15 · EVL-2, ING-6 · superseded by D-ING-14_
+_2026-12-15 · EVL-2, ING-6 · superseded by D-ING-14 (index ID) and D-EVL-18 (held-out path)_
 
 **Decision:** `index_id` is the first 12 hex digits of a SHA-256 over every file under `$DATA_DIR/chunks` (relative path and bytes, in sorted order), or null if there are no chunks. The held-out split is read from `$HELDOUT_DIR/test.jsonl`.
 **Why:** No index exists yet, and gold chunk IDs depend on the chunking (D-ING-12), so a run must be tied to the chunk set it ran against.
@@ -161,6 +161,13 @@ _2026-12-16 · EVL-1, EVL-4, RET-1 to RET-4 · accepted · supersedes D-EVL-8_
 **Rejected:** An `alternatives` list of IDs on each evidence item (changes the dataset format, and must be re-mapped on every re-chunking, which RET-1 will cause). Replacing the affected questions (loses the most natural text questions, and any standard disclosure brings the problem back). Using "all" answer-bearing recall for stage decisions (mixes strict quote matching with looser value matching).
 **Open:** dev-012 and dev-036 quote the same stock-split sentence with different gold chunks (64 and 98). Both scores are unaffected under this rule, but aligning them is a gold edit for hand review.
 **Revisit when:** a stage's chunk answer-bearing and ID recall disagree in direction; check whether it's ranking copies over gold or a matching artifact.
+
+### D-EVL-18 · The held-out split is read from `$HELDOUT_DIR/{split}.jsonl`
+_2026-12-17 · EVL-2, EVL-6 · revisit · supersedes D-EVL-13 (its held-out path)_
+
+**Decision:** Restated without change from D-EVL-13, whose index ID part D-ING-14 replaced: the held-out split is read from `$HELDOUT_DIR/test.jsonl`, and the runner stops if `HELDOUT_DIR` is unset.
+**Why:** D-ING-14 superseded D-EVL-13 for the index ID only. This entry keeps the held-out path rule live in the log.
+**Revisit when:** EVL-6 fixes a different held-out file name.
 
 ## Review notes for EVL-1 (resolved 2026-12-15)
 
