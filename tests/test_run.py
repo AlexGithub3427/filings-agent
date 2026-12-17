@@ -179,15 +179,32 @@ def test_test_split_needs_heldout_dir(monkeypatch: pytest.MonkeyPatch) -> None:
     assert run.dataset_path("dev") == run.DEV_PATH
 
 
-def test_index_id_tracks_chunk_content(tmp_path: Path) -> None:
-    assert run.index_id(tmp_path) is None
-    (tmp_path / "chunks" / "AAPL").mkdir(parents=True)
-    f = tmp_path / "chunks" / "AAPL" / "a.jsonl"
-    f.write_text("one\n")
-    first = run.index_id(tmp_path)
-    assert first == run.index_id(tmp_path)
-    f.write_text("two\n")
-    assert run.index_id(tmp_path) != first
+def test_index_record_recomputes_id_and_checks_manifest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from retrieval.index_id import build_id, chunk_set_hash, index_spec
+
+    bm25 = {"retrieval": {"method": "bm25"}}
+    dense = {"retrieval": {"method": "dense"}, "models": {"embed": "voyage-finance-2"}}
+    assert run.index_record(bm25, tmp_path) == (None, None)  # no chunks
+    (tmp_path / "chunks").mkdir()
+    (tmp_path / "chunks" / "a.jsonl").write_text("one\n")
+    assert run.index_record({"system": "abstain"}, tmp_path) == (None, None)
+
+    bid, index = run.index_record(dense, tmp_path)
+    chunks = chunk_set_hash(tmp_path)
+    assert chunks is not None
+    assert bid == build_id(index_spec(chunks, "dense", "voyage-finance-2"))
+    assert index is not None and index["in_manifest"] is False
+    assert "not in the manifest" in capsys.readouterr().out
+
+    (tmp_path / "index").mkdir()
+    (tmp_path / "index" / "manifest.json").write_text(json.dumps({bid: {}}))
+    assert run.index_record(dense, tmp_path)[1] == {
+        **index_spec(chunks, "dense", "voyage-finance-2"),
+        "in_manifest": True,
+    }
+    assert run.index_record(bm25, tmp_path)[0] != bid  # each method has its own ID
 
 
 def test_prompt_files_hash_each_version(
@@ -215,7 +232,7 @@ def test_main_writes_run_metadata_and_answers(
     questions = load(DEV)
     assert len(meta["commit"]) == 40 and isinstance(meta["dirty"], bool)
     assert out.name == meta["run_id"] and meta["run_id"].endswith(meta["commit"][:7])
-    assert meta["index_id"] is None  # no chunks under DATA_DIR
+    assert meta["index_id"] is None and meta["index"] is None  # retrieves nothing
     assert (meta["system"], meta["models"], meta["prompts"]) == ("abstain", {}, {})
     assert meta["n_questions"] == len(questions)
 

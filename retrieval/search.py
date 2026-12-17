@@ -25,6 +25,13 @@ import numpy as np
 
 _TOKEN = re.compile(r"[a-z0-9]+")
 
+# Bump when tokenize, document_text or BM25/Dense scoring changes what search
+# returns; it is part of every index build ID (ING-6). tests/test_index_id.py pins
+# their output and fails until this is bumped and the golden values are updated.
+RETRIEVAL_VERSION = 1
+BM25_K1 = 1.5
+BM25_B = 0.75
+
 
 def tokenize(text: str) -> list[str]:
     return _TOKEN.findall(re.sub(r"(?<=\d),(?=\d{3})", "", text.lower()))
@@ -52,7 +59,7 @@ def document_text(chunk: dict[str, Any]) -> str:
 
 class BM25:
     def __init__(
-        self, chunks: list[dict[str, Any]], k1: float = 1.5, b: float = 0.75
+        self, chunks: list[dict[str, Any]], k1: float = BM25_K1, b: float = BM25_B
     ) -> None:
         self.chunks = chunks
         self.k1, self.b = k1, b

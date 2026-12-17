@@ -4,7 +4,7 @@
 
 Each run writes ``evals/results/{split}/{run_id}/``:
 
-- ``run.json``: commit SHA and dirty flag, index ID, the config, models, prompt
+- ``run.json``: commit SHA and dirty flag, index build ID and spec (ING-6), the config, models, prompt
   files with their hashes, dataset hash, and metrics overall and by tag.
 - ``answers.jsonl``: one graded row per question per repeat. Rows carry question
   IDs only, never question text, so held-out questions never enter the repo.
@@ -45,6 +45,7 @@ from evals.dataset import Evidence, Question, load
 from evals.graders import bears, grade_numeric, recall_at_k, reciprocal_rank
 from llm import tracing
 from llm.client import FatalLLMError
+from retrieval.index_id import build_id, chunk_set_hash, index_spec, load_manifest
 from retrieval.search import load_chunks
 
 SYSTEMS: dict[str, Callable[[dict[str, Any]], System]] = {
@@ -90,16 +91,22 @@ def git_state() -> tuple[str, bool]:
     return git("rev-parse", "HEAD"), bool(dirty)
 
 
-def index_id(data_dir: Path) -> str | None:
-    """Hash of every chunk file's path and bytes; stands in until ING-6 build IDs."""
-    chunks = data_dir / "chunks"
-    if not chunks.is_dir():
-        return None
-    h = hashlib.sha256()
-    for f in sorted(p for p in chunks.rglob("*") if p.is_file()):
-        h.update(f.relative_to(chunks).as_posix().encode() + b"\0")
-        h.update(f.read_bytes())
-    return h.hexdigest()[:12]
+def index_record(
+    config: dict[str, Any], data_dir: Path
+) -> tuple[str | None, dict[str, Any] | None]:
+    """The config's index build ID (ING-6) and its spec, or (None, None) when the
+    system retrieves nothing or there are no chunks. Recomputed from the chunks and
+    config, then checked against ``make index``'s manifest: a miss only warns."""
+    method = (config.get("retrieval") or {}).get("method")
+    chunks = chunk_set_hash(data_dir)
+    if method is None or chunks is None:
+        return None, None
+    spec = index_spec(chunks, method, (config.get("models") or {}).get("embed"))
+    bid = build_id(spec)
+    in_manifest = bid in load_manifest(data_dir)
+    if not in_manifest:
+        print(f"warning: index {bid} is not in the manifest; run `make index`")
+    return bid, {**spec, "in_manifest": in_manifest}
 
 
 def prompt_files(prompts: dict[str, str]) -> dict[str, dict[str, str]]:
@@ -327,6 +334,8 @@ def main(argv: list[str] | None = None) -> int:
     if dirty:
         print("warning: uncommitted changes; this run is not reproducible from its SHA")
 
+    index_id, index = index_record(config, data_dir)
+
     if args.split != "dev":
         tracing.disable()  # held-out questions never leave the machine via traces
     system = SYSTEMS[config["system"]](config)
@@ -343,7 +352,8 @@ def main(argv: list[str] | None = None) -> int:
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "commit": commit,
         "dirty": dirty,
-        "index_id": index_id(data_dir),
+        "index_id": index_id,
+        "index": index,
         "config_file": args.config.as_posix(),
         "config": config,
         "system": config["system"],
