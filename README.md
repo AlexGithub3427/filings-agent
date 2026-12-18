@@ -67,7 +67,7 @@ Every question is tagged with its hard cases (confusable metrics, fiscal-year tr
 # requirements: Python 3.13, uv, make
 uv sync
 cp .env.example .env          # add API keys and SEC_USER_AGENT
-make ingest                   # download and parse filings (starts with 5 companies)
+make ingest                   # download and parse filings (30 companies, configs/tickers.txt)
 make index                    # build BM25, vector, and DuckDB indexes
 make eval-fast                # dev set, ~10 min
 make serve                    # API + Streamlit demo on localhost

@@ -7,11 +7,11 @@
 | ING-1 · EDGAR fetcher | Done (2026-12-12) | 5 companies × 4 years fetched; a re-run makes zero network calls. 10 tests in `tests/test_fetch.py`. |
 | ING-2 · Section parser | Done (2026-12-13) | Required Items (1, 1A, 7, 7A, 8) found in 100/100 filing-Items (20 filings). 18 tests in `tests/test_parse.py`. |
 | ING-3 · Structure-aware chunker | Done (2026-12-13) | 4,219 chunks; 3,930 (93%) are 400–800 tokens, none above 800. 13 tests in `tests/test_chunk.py`. |
-| ING-4 · Scale corpus | Not started | |
+| ING-4 · Scale corpus | Done (2026-12-18) | 30 companies, 4 sectors, 120 filings (D-ING-16). Required Items found in 600/600 filing-Items after the D-ING-17 parser fixes (was 524/600, 87%). 23,600 chunks indexed: `bm25-67ee72f38cd9`, `dense-e70915e8686a`. Build: fetch 81 s, parse 107 s, chunk 3 s, embed 1,697 s (13.18M tokens, $1.58). A rerun of `make ingest` makes 0 network calls, and a rerun of `make index` sends 0 tokens and keeps both IDs. The original 5 companies' chunks are byte-identical, so dev gold IDs are unchanged. Tests: 2 in `tests/test_fetch.py`, 7 in `tests/test_parse.py`. |
 | ING-5 · Table extraction | Not started | |
 | ING-6 · Index versioning | Done (2026-12-17) | `make index` writes `data/index/manifest.json` with one build ID per method (`bm25-4bafd3fad7eb`, `dense-f7002a421443`); a rerun keeps both IDs and makes no embedding calls. `run.json` records `index_id` and the index spec (D-ING-14). 11 tests in `tests/test_index_id.py`, 1 in `tests/test_run.py`. |
 
-Current corpus: AAPL, MSFT, WMT, JPM, CVX, four most recent 10-Ks each (`configs/tickers.txt`). On disk: raw 165 MB, parsed 11 MB, chunks 13 MB.
+Current corpus: 30 companies, four most recent 10-Ks each, 120 filings (`configs/tickers.txt`, D-ING-16). Tech: AAPL, MSFT, ORCL, CSCO, NVDA, ADBE, GOOGL, META. Retail: WMT, TGT, TJX, HD, LOW, COST, KR, AMZN. Banks: JPM, BAC, C, GS, MS, PNC. Energy: CVX, XOM, COP, EOG, OXY, PSX, VLO, SLB. On disk: raw 823 MB (10-Ks 638, company facts 135, submissions 51), parsed 58 MB, chunks 68 MB, 23,600 chunks; the embedding cache adds 568 MB in 23,655 files. `DATA_DIR` and `LLM_CACHE_DIR` now point outside the OneDrive-synced repo (a machine setting in `.env`).
 
 ## Decisions
 
@@ -136,7 +136,80 @@ _2026-12-17 · ING-6 · accepted_
 
 **Rejected:** Refusing to run (blocks BM25 runs, which need no build). Running `make index` automatically from the runner (hides a corpus-wide embedding cost inside an eval).
 
+### D-ING-16 · A 30-company corpus in 4 sectors, chosen for fiscal-year variety, close peers and layout variety
+_2026-12-18 · ING-4 · accepted_
+
+**Decision:** 30 companies, four most recent original 10-Ks each (D-ING-4), in 4 sectors rather than ING-4's "3 sectors": tech 8, retail 8, banks 6, energy 8. The 5 original companies stay, since dev gold depends on them, and they already span 4 sectors. Picks favor:
+- **Fiscal year-ends** (a tagged hard case, needed by RET-7): May (ORCL), June (MSFT), last Saturday of July (CSCO), Sunday nearest Aug 31 (COST), last Saturday of September (AAPL), Friday nearest Nov 30 (ADBE, whose FY2023 ended Dec 1, 2023), and January/February years named by the year they end in (WMT, NVDA, TJX) or start in (TGT, HD, LOW, KR). TGT and TJX share a calendar but name the same year differently. 52/53-week years: AAPL, CSCO, NVDA, ADBE, COST, TGT, TJX, HD, LOW, KR. Every year-end was checked against `fiscalYearEnd` in the submissions file, and every fiscal year against the parsed filings.
+- **Close peers**, so cross-company and confusable-metric questions come naturally: GOOGL/META, ORCL/MSFT, HD/LOW, WMT/TGT/COST/KR, JPM/BAC, GS/MS, CVX/XOM, COP/EOG/OXY, PSX/VLO.
+- **Layouts**: back-section filers (JPM, CVX), an index-only cross-reference layout (C) and contents table (MS), Part IV financial statements (ORCL, NVDA, TJX, EOG), and combined Items 1 and 2 (COP, OXY, PSX, VLO). These drove D-ING-17.
+
+Banks get 6, not 8, because a big bank's 10-K is about 3× a tech filing's (JPM is 1,894 chunks). Banks are still 9,168 of the 23,600 chunks (39%). `tickers.txt` lines may now pin a CIK: XOM's ticker maps to ExxonMobil Holdings Corp (CIK 2115436, no 10-Ks yet), so `XOM 34088` keeps the operating company's 10-Ks.
+
+**Why:** RET-2 to RET-4 need distractors to show an effect. EVL-6's held-out set is written against this corpus, so it covers the hard cases the system is meant to handle.
+
+**Eval (distractor effect), dev, one run each:** 5-company runs `20261217T091343Z_rag-bm25_c812e2b` and `20261217T091351Z_rag-dense_c812e2b` against 30-company runs `20261218T102836Z_rag-bm25_dc410e5` (`bm25-67ee72f38cd9`) and `20261218T103027Z_rag-dense_dc410e5` (`dense-e70915e8686a`).
+
+| Metric | BM25 5 → 30 | Dense 5 → 30 |
+| --- | --- | --- |
+| Chunk answer-bearing recall@10 (n = 20) | 0.708 → 0.708 | 0.95 → 0.95 |
+| Chunk ID recall@10 | 0.65 → 0.65 | 0.95 → 0.95 |
+| Chunk MRR | 0.354 → 0.324 | 0.606 → 0.606 |
+| XBRL answer-bearing recall@10 (n = 29) | 0.585 → 0.688 | 0.891 → 0.891 |
+| Accuracy (41 graded) | 0.488 → 0.488 | 0.537 → 0.537 |
+| False abstention | 0.25 → 0.205 | 0.068 → 0.068 |
+| Cost per run | $1.21 → $1.20 | $1.18 → $1.18 |
+
+Accuracy by tag is unchanged for both methods. Dense is untouched: 42 of 50 top-10 lists are identical. In the other 8, 13 new-company chunks enter (dev-011, 013, 019, 021, 026, 027, 042, 044), and none of them displaces a gold chunk or changes an answer. Questions name their company, and the context header puts the ticker in every embedded chunk (D-ING-11). BM25's IDF changes with the corpus, so all 50 of its lists change. Chunk recall holds, but MRR falls. Gold drops out of the top 10 in one question: dev-034, whose CVX gold chunk was at rank 6 and is displaced by two XOM chunks. Gold rank falls in five more: dev-008 1 → 5 (6 COST, CSCO and META chunks enter), dev-036 2 → 5 (AMZN, GOOGL), dev-044 2 → 3 (XOM), and dev-035 6 → 9 (no new company, IDF only). It rises in dev-029 (none → 8), dev-039 (4 → 2) and dev-042 (2 → 1). BM25's XBRL gain is mostly a matching artifact: value matching credits any chunk that prints the number (D-EVL-17). dev-016 is credited by CSCO and TJX chunks, and dev-015 and 017 by re-ranked chunks of their own companies. dev-016 and dev-022 now answer instead of abstaining, but still wrong, which explains the false-abstention drop. Latencies aren't comparable: the 5-company runs were all cache hits. In the new runs, BM25's p50 is 1.86 s with fresh answer calls, and dense's p50 is 0.009 s, mostly cache hits.
+
+So the bigger corpus barely moves dev retrieval. The dev questions all name one of the 5 original companies, so the distractors mostly come from a different company. These runs are the reference point for RET-2 to RET-4. A stage's effect will show mostly in rank (MRR) for BM25, and on held-out questions about the new companies, where peers are the distractors.
+
+**Rejected:** Dropping to 3 sectors (loses JPM or CVX, whose dev gold is in use). 8 banks (banks would be half the corpus). WFC and USB (their 10-K primary document points Items 7 and 8 to an Exhibit 13 annual report that the fetcher doesn't download, so both Items would fail in every filing). MPC in place of XOM (XOM is CVX's closest peer; the override is one line).
+**Consequence:** D-ING-2 stands. The new companies' submissions and company facts are frozen as of 2026-12-18, and the original 5 keep their files, so their 20 filings are unchanged.
+**Revisit when:** a held-out question needs a company outside the list, or a frozen companyfacts file lacks a fact a question needs.
+
+### D-ING-17 · Parser handles combined Items, footer page numbers, Part IV statements and index-only filings
+_2026-12-18 · ING-4, ING-2 · accepted · extends D-ING-6_
+
+**Decision:** Four rules, each systematic for its filers and applied only where the D-ING-6 parser found nothing:
+1. **"Items 1 and 2. Business and Properties"** is a heading for the first Item (COP, OXY, PSX, VLO; also "ITEMS 1. and 2.").
+2. **Page numbers inside running footers** ("29 Bank of America", "Bank of America 74") count when bare numbers are found on fewer than half the pages. The footer's text without its number must end at least 3 pages. This lets BAC's Item 7A stub ("See Market Risk Management on page 75") resolve to that page.
+3. **An Item 8 stub that cites no resolvable pages** ("See Part IV, Item 15", "pages F-1 through F-38") takes the pages from the first page after it whose top 3 lines hold "Report(s) of Independent Registered Public Accounting Firm", up to the next page that starts an Item heading or reads "Exhibit Index", "Exhibits" or "Signatures", or else the end of the document (ORCL, NVDA, TJX, EOG). Those pages leave Item 15 or 16, which physically held them.
+4. **A filing with no Item headings at all** reads its Items from an index in the first 5 pages:
+   - A cross-reference index ("7. Management's Discussion … 8–36, 64–120", with ranges continuing on following lines) (C).
+   - Otherwise, a contents table where an Item number line ("1A", "II 7") sits between its title and its first page. There an Item runs until the next listed Item starts (MS).
+
+   Each page goes to the Item whose listed range holding it is narrowest, ties to the earlier Item. A page no Item lists is left out. Printed numbers that break ascending order are ignored here (Citi's FY2022 front page reads "321").
+
+**Why:** The first parse of the 120 filings found the required Items in 524/600 filing-Items (87%), below the 95% bar. Every failure was systematic, hitting all 4 filings of a filer:
+- C and MS (8 filings): "no Item headings found"
+- ORCL, NVDA, TJX, EOG (16): Item 8 missing
+- BAC (4): Item 7A missing
+- COP, OXY, PSX, VLO (16): Item 1 missing
+
+After the fixes, coverage is 600/600, and the original 20 filings' parsed output and chunks are byte-identical. Each rule only triggers where the old parser failed, which is how existing chunk IDs stay put.
+
+**Rejected:** Replacing C and MS with other banks (they are the closest peers to JPM and GS, and their layouts are what held-out questions should exercise). Letting a page belong to several Items in index-only filings (Citi lists about 140 pages under both 7A and 7/8, so that text would be chunked twice). An ML or LLM section classifier (D-ING-6's reason still holds).
+**Known limits:**
+- Citi's Item 7A becomes the notes its index cites (interest income, fees, derivatives, fair value), because its risk-management pages (64–120) tie with Item 7 and stay there.
+- BAC's 7A is the single page its stub cites, not the whole Market Risk Management section; the rest stays in Item 7.
+- EOG's Item 8 starts at the auditor's report, so the page before it (management's responsibility statement) stays in Item 16.
+**Revisit when:** a new filer fails one of these rules, or a question's gold evidence sits in a page assigned to the wrong Item.
+
+### D-ING-18 · Correct fiscal years where a filer mis-tags `DocumentFiscalYearFocus`
+_2026-12-18 · ING-4 · accepted · refines D-ING-5_
+
+**Decision:** `FISCAL_YEAR_OVERRIDES` in `ingest/parse.py` maps an accession to its fiscal year when the tag contradicts the filing's own text. There are two entries, both Kroger's:
+- the 53 weeks ended Feb 3, 2024, tagged 2024, which the text calls "fiscal year 2023";
+- the year ended Feb 1, 2025, tagged 2025, which the text treats as fiscal 2024.
+
+Kroger tags its other filings by the start year. `parse_all` also warns when two filings of one company get the same fiscal year.
+
+**Why:** Without the fix, KR had two "FY2025" filings and no FY2023. Fiscal years drive chunk metadata, the context header that is embedded and BM25-indexed, and RET-2's filters. Fiscal-year questions are a tagged hard case. Only the KR chunks' `fiscal_year` and header changed, not chunk IDs.
+**Rejected:** Deriving the fiscal year from the period end (impossible, D-ING-5). Leaving the tags (wrong labels in a corpus the held-out set is written against).
+**Revisit when:** the duplicate-year warning fires for another filer.
+
 ## Open issues
 
-- `data/raw/edgar/companyfacts/CIK0002115436.json` (ExxonMobil Holdings) isn't in the manifest, left over from an earlier ticker list. Harmless; delete when convenient.
+- `data/raw/edgar/companyfacts/CIK0002115436.json` (ExxonMobil Holdings) isn't in the manifest. It was fetched when the ticker map's XOM pointed there; XOM now pins CIK 34088 (D-ING-16). Harmless; delete when convenient.
 - Financial tables are still chunked as text. ING-5 moves them to DuckDB.

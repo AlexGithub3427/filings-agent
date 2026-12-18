@@ -10,6 +10,8 @@
 | RET-1 · Dense search | Done (2026-12-17) | Voyage finance-2 over header + text (D-RET-5), `configs/ablations/dense.yaml`. Dev: chunk answer-bearing recall@10 0.95, ID recall@10 0.95, MRR 0.606; accuracy 0.537 vs 0.488. The shared RET-1 to RET-4 criterion (effect in the ablation table) is a group check once RET-4 and EVL-8 exist; the config is in `configs/ablations/` so `make ablations` includes it. |
 | RET-2 to RET-8 | Not started | |
 
+Reference point for RET-2 to RET-4 since ING-4 (30 companies, 23,600 chunks, D-ING-16): `20261218T102836Z_rag-bm25_dc410e5` (`bm25-67ee72f38cd9`) has chunk answer-bearing recall@10 0.708, ID recall@10 0.65 and MRR 0.324. `20261218T103027Z_rag-dense_dc410e5` (`dense-e70915e8686a`) has 0.95, 0.95 and 0.606. At start-up, BM25 builds in 5.4 s and dense loads in 15.9 s (D-RET-6).
+
 `configs/baseline.yaml` stays on BM25 so AGT-1's recorded results stay comparable; RET-3 (hybrid) decides the default retriever. Tests: `tests/test_search.py` (7), plus embedding tests in `tests/test_llm_client.py` and `tests/test_baseline.py`.
 
 ## Standing decisions (set at project setup)
@@ -61,6 +63,19 @@ ID and answer-bearing recall move the same way, so dense isn't ranking copies ov
 Cost and latency: embedding the corpus once took 3.03M tokens, $0.36 and 606 s, rate-limited. A query embedding costs about $0.000003 and is not added to per-question cost. Dense adds about 0.13 s per question (one Voyage call) and 2.8 s at start to read 4,219 cached vectors. The run's p50 latency of 2.1 s is mostly the answer call. The BM25 run's 0.015 s p50 means every answer came from the LLM cache, so the two latencies are not comparable.
 **Rejected:** Local BGE through fastembed (truncates at 512 tokens, so the tail of long chunks would be lost unless we re-chunk and re-number chunk IDs). OpenAI text-embedding-3-small (general-purpose, 8k context). A separate `.npy` index file (a second copy of the same vectors that can go stale). An ANN index (one matrix product over 4k × 1024 vectors is small next to the 0.13 s Voyage call; reconsider at ING-4's ~30k chunks).
 **Revisit when:** ING-4 grows the corpus about 7× (start-up then reads about 30k cache files; a packed matrix file may be worth it). Also if RET-3's fusion shows BM25 adds nothing over dense.
+
+### D-RET-6 · Keep loading dense vectors from the embedding cache at 23,600 chunks; no packed matrix or ANN index yet
+_2026-12-18 · RET-1, ING-4 · accepted · revisits D-RET-5_
+
+**Decision:** D-RET-5 is unchanged: vectors still load from the per-text cache files at start, with exact numpy search.
+**Why:** Measured outside OneDrive, three runs each, $0 spent:
+- 4,219 chunks: 3.3 s. The 2.8 s recorded in D-RET-5 was measured differently, so 3.3 s is the like-for-like baseline.
+- 23,600 chunks: 15.9 s, roughly linear in chunk count.
+- A profile of the 16.4 s: 9.6 s is JSON-decoding the vectors, about 3 s is opening and statting 23.6k files, and 0.7 s is building the matrix.
+
+The cost is paid once per process. A dev eval run makes 50 answer calls of about 2 s each, so 16 s is a small share, and `make index` and runs stay correct with no second copy of the vectors to keep in sync. A query is one 23,600 × 1,024 matrix product, small next to the 0.13 s Voyage call, so an ANN index isn't needed. BM25's in-memory build (D-RET-4) also grew, from 1.0 s to 5.4 s.
+**Rejected for now:** A packed float32 matrix (`.npy`) next to the manifest. It would load in well under a second, but it is a second copy of the vectors that can go stale, and its hash would have to join the dense build ID (D-ING-14).
+**Revisit when:** start-up is paid often enough to matter. That means EVL-8's ablation runner (every config × 3 repeats starts the system each time), `make serve` restarts during the demo, or the corpus grows again. Build the packed matrix then, keyed by the dense build ID.
 
 ## Open questions
 

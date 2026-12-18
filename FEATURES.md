@@ -11,7 +11,7 @@ Each feature has an ID, a target week, a priority and acceptance criteria. Tick 
   _Done when:_ Items are found in ≥ 95% of filings; failures are logged, not fatal.
 - [x] **ING-3 · P0 · W1 — Structure-aware chunker.** 400–800-token chunks within an Item, context headers, full metadata.
   _Done when:_ unit tests cover the chunk boundaries; every chunk has ticker, fiscal_year, item and section_path.
-- [ ] **ING-4 · P0 · W2 — Scale corpus.** Grow to ~30 companies across 3 sectors × 4 years.
+- [x] **ING-4 · P0 · W2 — Scale corpus.** Grow to ~30 companies across 3 sectors × 4 years.
   _Done when:_ about 120 filings are indexed; build time and corpus size are recorded.
 - [ ] **ING-5 · P0 · W3 — Table extraction.** Financial tables go to DuckDB with units and signs normalized, plus an embedded table summary.
   _Done when:_ 20 hand-checked tables match the filing exactly.
