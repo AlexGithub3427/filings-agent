@@ -1,6 +1,42 @@
-# One ticker per line. AAPL (Sep), MSFT (Jun), WMT (Jan) cover the fiscal year-ends RET-7 tests.
+# One ticker per line, optionally followed by a CIK that overrides SEC's ticker map.
+# 30 companies, 4 sectors (D-ING-16). Fiscal year-ends cover RET-7's hard cases:
+# May (ORCL), Jun (MSFT), Jul (CSCO), Aug/Sep (COST, AAPL), late Nov (ADBE),
+# Jan/Feb named by end year (WMT, NVDA, TJX) or by start year (TGT, HD, LOW, KR).
+
+# Tech
 AAPL
 MSFT
+ORCL
+CSCO
+NVDA
+ADBE
+GOOGL
+META
+
+# Retail
 WMT
+TGT
+TJX
+HD
+LOW
+COST
+KR
+AMZN
+
+# Banks (WFC and USB left out: their Items 7 and 8 are in an Exhibit 13 we don't fetch)
 JPM
+BAC
+C
+GS
+MS
+PNC
+
+# Energy
 CVX
+XOM 34088  # the ticker map now gives XOM a new holding company with no 10-Ks
+COP
+EOG
+OXY
+PSX
+VLO
+SLB

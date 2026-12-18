@@ -103,14 +103,25 @@ _CSS_WEIGHT = re.compile(
 _CSS_ITALIC = re.compile(r"font-style\s*:\s*(\w+)", re.IGNORECASE)
 _CSS_UNDERLINE = re.compile(r"text-decoration[\w-]*\s*:[^;]*underline", re.IGNORECASE)
 _CSS_SIZE = re.compile(r"font-size\s*:\s*(\d+(?:\.\d+)?)\s*(pt|px)", re.IGNORECASE)
+# "Items 1 and 2. Business and Properties" (COP, OXY, PSX, VLO) heads the first Item.
 _HEADING = re.compile(
-    r"^item\s*(\d{1,2}[a-c]?)\s*(?:[.:\-\u2013\u2014]\s*|\s+|$)(.*)$", re.IGNORECASE
+    r"^items?\s*(\d{1,2}[a-c]?)(?:\.?\s*(?:and|&)\s*\d{1,2}[a-c]?)?"
+    r"\s*(?:[.:\-\u2013\u2014]\s*|\s+|$)(.*)$",
+    re.IGNORECASE,
 )
 _PAGE_NUMBER = re.compile(r"^\d{1,3}$")
+# A number before or after a footer's text: "29 Bank of America", "Bank of America 74".
+_FOOTER_NUMBER = re.compile(r"^(?:(\d{1,3})\s+(\D.*)|(.*\D)\s+(\d{1,3}))$")
 _LETTER = re.compile(r"[A-Za-z]")
 _FISCAL_YEAR_TAG = re.compile(
     r'name="dei:DocumentFiscalYearFocus"[^>]*>\s*(?:<[^>]+>\s*)*(\d{4})'
 )
+# Filer tagging errors: DocumentFiscalYearFocus contradicts the filing's own text.
+FISCAL_YEAR_OVERRIDES = {
+    # Kroger names years by their start; these tag the year they end in.
+    "0001558370-24-004603": 2023,  # KR, 53 weeks ended Feb 3, 2024: "fiscal year 2023"
+    "0001558370-25-004267": 2024,  # KR, 52 weeks ended Feb 1, 2025: "2024"
+}
 _DASH = r"\s*(?:-|\u2013|\u2014|through|to)\s*"
 _CITED_PAGES = re.compile(
     rf"\bpages?\s+(\d{{1,3}})(?:{_DASH}(\d{{1,3}}))?", re.IGNORECASE
@@ -124,6 +135,30 @@ _CONTENTS_KEYS = {
     "8": ("group", "financial statements"),
 }
 _MIN_CONTENTS_ENTRIES = 10
+
+# Item 8 stubs that point to statements printed in Part IV or on F-pages (ORCL, NVDA,
+# TJX, EOG): the statements start on the first page topped by the auditor's report and
+# end before the next Item heading, an exhibits or signatures page, or the document end.
+_AUDITOR_REPORT = re.compile(
+    r"^reports? of independent registered public accounting firm", re.IGNORECASE
+)
+_BACK_SECTION_END = re.compile(
+    r"^(?:exhibit index|exhibits|signatures?)$", re.IGNORECASE
+)
+_RUNNING_LINK = "table of contents"  # a link at the top of every page, skipped
+_PAGE_TOP_LINES = 3
+
+# Filers with no Item headings in the body (C, MS) map Items to pages in an index on
+# the front pages: "7. Management's Discussion ... 8-36, 64-120" (a cross-reference
+# index), or a contents table of title / Item / page lines.
+_INDEX_PAGES = 5
+_INDEX_ENTRY = re.compile(
+    r"^(\d{1,2}[A-C]?)\.\s+(.*?)\s*((?:\d{1,3}(?:\s*[-\u2013\u2014]\s*\d{1,3})?\s*,\s*)*"
+    r"\d{1,3}(?:\s*[-\u2013\u2014]\s*\d{1,3})?)\s*(,?)\s*\**$"
+)
+_INDEX_MORE_PAGES = re.compile(r"^[\d\s,\-\u2013\u2014]+$")
+_INDEX_RANGE = re.compile(r"(\d{1,3})(?:\s*[-\u2013\u2014]\s*(\d{1,3}))?")
+_CONTENTS_ITEM = re.compile(r"^(?:(?:I|II|III|IV)\s+)?(\d{1,2}[A-C]?)$")
 
 
 class ParseError(Exception):
@@ -296,7 +331,12 @@ def html_to_lines(html: str) -> list[Line]:
 
 
 def page_numbers(lines: list[Line]) -> dict[int, int]:
-    """Physical page index -> printed page number, read from each page's last 3 lines."""
+    """Physical page index -> printed page number, read from each page's last 3 lines.
+
+    A bare number is the page number. When fewer than half the pages have one, a
+    number inside a running footer ("29 Bank of America") counts too: the footer's
+    text, without its number, must end at least 3 pages.
+    """
     by_page: dict[int, list[str]] = {}
     for line in lines:
         by_page.setdefault(line.page, []).append(line.text)
@@ -305,6 +345,24 @@ def page_numbers(lines: list[Line]) -> dict[int, int]:
         for text in reversed(texts[-3:]):
             if _PAGE_NUMBER.match(text):
                 numbers[page] = int(text)
+                break
+    if 2 * len(numbers) >= len(by_page):
+        return numbers
+    footers: dict[int, list[tuple[int, str]]] = {}
+    for page, texts in by_page.items():
+        for text in reversed(texts[-3:]):
+            if match := _FOOTER_NUMBER.match(text):
+                label = (match[2] or match[3]).strip().lower()
+                footers.setdefault(page, []).append((int(match[1] or match[4]), label))
+    pages_per_label = Counter(
+        label for found in footers.values() for label in {lb for _, lb in found}
+    )
+    for page, found in footers.items():
+        if page in numbers:
+            continue
+        for number, label in found:
+            if pages_per_label[label] >= RUNNING_HEADER_MIN_REPEATS:
+                numbers[page] = number
                 break
     return numbers
 
@@ -484,8 +542,133 @@ def _resolve_from_contents(
     return ranges
 
 
+def back_statement_pages(lines: list[Line], after_page: int) -> set[int]:
+    """Physical pages of financial statements printed after ``after_page``, or none.
+
+    They start on the first page whose top lines hold the auditor's report heading
+    and end before the next page that starts an Item or an exhibits or signatures
+    section.
+    """
+    tops: dict[int, list[str]] = {}
+    for line in lines:
+        top = tops.setdefault(line.page, [])
+        if len(top) < _PAGE_TOP_LINES and line.text.lower() != _RUNNING_LINK:
+            top.append(line.text)
+    start = next(
+        (
+            p
+            for p in sorted(tops)
+            if p > after_page and any(_AUDITOR_REPORT.match(t) for t in tops[p])
+        ),
+        None,
+    )
+    if start is None:
+        return set()
+    stop = next(
+        (
+            p
+            for p in sorted(tops)
+            if p > start
+            and (
+                _BACK_SECTION_END.match(tops[p][0])
+                or any(_HEADING.match(t) for t in tops[p])
+            )
+        ),
+        lines[-1].page + 1,
+    )
+    return set(range(start, stop))
+
+
+def index_entries(lines: list[Line]) -> dict[str, tuple[str, list[tuple[int, int]]]]:
+    """Item -> (title, printed page ranges) from an index on the front pages.
+
+    Reads a cross-reference index ("1A. Risk Factors 49-62", ranges may continue on
+    the next lines after a trailing comma) or, failing that, a contents table where
+    an Item number line sits between its title and its first page; there an Item
+    runs until the next Item listed starts. The first entry for an Item wins.
+    """
+    front = [line.text for line in lines if line.page < _INDEX_PAGES]
+    found: dict[str, tuple[str, list[tuple[int, int]]]] = {}
+    for n, text in enumerate(front):
+        match = _INDEX_ENTRY.match(text)
+        if not match or match[1].upper() not in ITEM_ORDER or match[1] in found:
+            continue
+        pages = match[3]
+        more = bool(match[4]) or pages.rstrip().endswith(",")
+        k = n + 1
+        while more and k < len(front) and _INDEX_MORE_PAGES.match(front[k]):
+            pages += ", " + front[k]
+            more = front[k].rstrip().endswith(",")
+            k += 1
+        ranges = [(int(a), int(b or a)) for a, b in _INDEX_RANGE.findall(pages)]
+        found[match[1].upper()] = (match[2], [r for r in ranges if r[0] <= r[1]])
+    if found:
+        return found
+
+    starts: list[tuple[int, str, str]] = []  # (first page, Item, title)
+    for n in range(1, len(front) - 1):
+        match = _CONTENTS_ITEM.match(front[n])
+        title, page = front[n - 1], front[n + 1]
+        if (
+            match
+            and match[1] in ITEM_ORDER
+            and _PAGE_NUMBER.match(page)
+            and not _PAGE_NUMBER.match(title)
+            and match[1] not in {item for _, item, _ in starts}
+        ):
+            starts.append((int(page), match[1], title))
+    starts.sort()
+    for k, (first, item, title) in enumerate(starts):
+        last = starts[k + 1][0] - 1 if k + 1 < len(starts) else 999
+        found[item] = (title, [(first, max(first, last))])
+    return found
+
+
+def index_sections(lines: list[Line]) -> list[Section]:
+    """Sections for a filing whose Items are only named in a front index.
+
+    Each page goes to the Item whose listed range holding it is narrowest, ties to
+    the earlier Item: Citi lists pages 8-36 under both Item 1 (4-36) and Item 7
+    (8-36), and they are MD&A pages. A page no Item lists is left out.
+    """
+    entries = index_entries(lines)
+    # Every page is assigned by number here, so drop a stray number that breaks the
+    # order (Citi's FY2022 front page reads "321" before page 1).
+    found = page_numbers(lines)
+    ordered = sorted(found)
+    numbers = {
+        p: found[p]
+        for p, nxt in zip(ordered, [*ordered[1:], None], strict=True)
+        if nxt is None or found[nxt] > found[p]
+    }
+    owner: dict[int, tuple[int, int, str]] = {}  # page -> (width, Item rank, Item)
+    for item, (_, ranges) in entries.items():
+        for first, last in ranges:
+            for page in _pages_in_ranges(numbers, [(first, last)]):
+                claim = (last - first, ITEM_ORDER.index(item), item)
+                if page not in owner or claim < owner[page]:
+                    owner[page] = claim
+    repeats = Counter(line.text.lower() for line in lines if line.style)
+    sections = []
+    for item in sorted(entries, key=ITEM_ORDER.index):
+        text_lines = [
+            line for line in lines if owner.get(line.page, (0, 0, ""))[2] == item
+        ]
+        sections.append(
+            Section(
+                item,
+                f"Item {item}. {entries[item][0]}",
+                _join(text_lines),
+                headings=subheadings(text_lines, repeats),
+            )
+        )
+    return sections
+
+
 def split_sections(lines: list[Line]) -> list[Section]:
     headings = find_headings(lines)
+    if not headings and index_entries(lines):
+        return index_sections(lines)
     if not headings:
         raise ParseError("no Item headings found")
     order = sorted(headings, key=headings.__getitem__)
@@ -535,6 +718,10 @@ def split_sections(lines: list[Line]) -> list[Section]:
                 pages = set(range(start, stop))
             if pages:
                 resolved[item] = pages
+    if "8" in stubs and "8" not in resolved:
+        pages = back_statement_pages(lines, lines[headings["8"]].page)
+        if pages:
+            resolved["8"] = pages
     claimed = set().union(*resolved.values()) if resolved else set()
 
     repeats = Counter(line.text.lower() for line in lines if line.style)
@@ -625,7 +812,8 @@ def parse_filing(html: str, filing: Filing) -> ParsedFiling:
         filing_date=filing.filing_date,
         report_date=filing.report_date,
         source_path=filing.path,
-        fiscal_year=fiscal_year(html, filing.report_date),
+        fiscal_year=FISCAL_YEAR_OVERRIDES.get(filing.accession)
+        or fiscal_year(html, filing.report_date),
         sections=sections,
         missing_items=missing_items(sections),
     )
@@ -658,6 +846,10 @@ def parse_all(
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(asdict(result), indent=1), encoding="utf-8")
         parsed.append(result)
+    years = Counter((p.ticker, p.fiscal_year) for p in parsed)
+    for (ticker, year), n in sorted(years.items()):
+        if n > 1:
+            log.warning("%s: %d filings tagged fiscal %d", ticker, n, year)
     complete = sum(not p.missing_items for p in parsed)
     log.info(
         "Items %s found in %d/%d filings (%.0f%%)",

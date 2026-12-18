@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from ingest.fetch import EdgarClient, RateLimiter, fetch_all
+from ingest.run import read_tickers
 
 UA = "Test User test@university.edu"
 
@@ -103,6 +104,22 @@ def test_older_pages_skipped_when_recent_suffices(tmp_path: Path) -> None:
 def test_unknown_ticker_raises(tmp_path: Path) -> None:
     with pytest.raises(KeyError, match="ZZZZ"):
         fetch_all(client(tmp_path, FakeEdgar(columns())), ["ZZZZ"], years=1)
+
+
+def test_cik_override_replaces_ticker_map(tmp_path: Path) -> None:
+    # The map has no "OLD"; the override pins it to Apple's CIK in the fake.
+    fake = FakeEdgar(columns(ten_k(2024)))
+    filings = fetch_all(
+        client(tmp_path, fake), ["old"], years=1, cik_overrides={"OLD": 320193}
+    )
+    assert [(f.ticker, f.cik) for f in filings] == [("OLD", 320193)]
+    assert filings[0].path.startswith("10k/OLD/")
+
+
+def test_read_tickers_parses_optional_cik(tmp_path: Path) -> None:
+    path = tmp_path / "tickers.txt"
+    path.write_text("# comment\naapl\n\nXOM 34088  # old CIK\n")
+    assert read_tickers(path) == {"AAPL": None, "XOM": 34088}
 
 
 def test_retries_transient_errors(tmp_path: Path) -> None:

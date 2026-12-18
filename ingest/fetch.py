@@ -19,7 +19,7 @@ import logging
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -214,8 +214,17 @@ def fetch_company(
     return filings
 
 
-def fetch_all(client: EdgarClient, tickers: Iterable[str], years: int) -> list[Filing]:
-    ciks = lookup_ciks(client)
+def fetch_all(
+    client: EdgarClient,
+    tickers: Iterable[str],
+    years: int,
+    cik_overrides: Mapping[str, int] | None = None,
+) -> list[Filing]:
+    """``cik_overrides`` pins a ticker to a CIK the ticker map no longer gives it
+    (XOM now maps to a new holding company with no 10-Ks)."""
+    ciks = lookup_ciks(client) | {
+        t.upper(): c for t, c in (cik_overrides or {}).items()
+    }
     filings: list[Filing] = []
     for ticker in (t.upper() for t in tickers):
         if ticker not in ciks:

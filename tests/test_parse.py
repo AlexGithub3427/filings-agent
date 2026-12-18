@@ -17,6 +17,7 @@ from ingest.parse import (
     find_headings,
     fiscal_year,
     html_to_lines,
+    index_entries,
     missing_items,
     page_numbers,
     parse_all,
@@ -135,6 +136,14 @@ def test_page_numbers_come_from_the_footer() -> None:
     assert page_numbers(lines) == {0: 52}
 
 
+def test_page_numbers_read_running_footers_when_bare_numbers_are_rare() -> None:
+    # Bank of America prints "29 Bank of America" or "Bank of America 74".
+    footers = ["29 Bank of America", "Bank of America 30", "31 Bank of America"]
+    lines = [Line(t, page) for page, f in enumerate(footers) for t in ("body", f)]
+    lines += [Line("Total revenue 412", 3)]  # a one-off table line, not a footer
+    assert page_numbers(lines) == {0: 29, 1: 30, 2: 31}
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -213,6 +222,18 @@ def test_find_headings_skips_toc_entries_and_running_headers() -> None:
         "Revenue grew. " * 20,
     )
     assert find_headings(lines) == {"1": 3, "7": 8}
+
+
+def test_find_headings_reads_combined_items() -> None:
+    # COP, OXY, PSX, VLO head Items 1 and 2 together; the heading is Item 1's.
+    for heading in (
+        "Items 1 and 2. Business and Properties",
+        "ITEMS 1. and 2. BUSINESS",
+    ):
+        lines = lines_of(
+            heading, "We explore. " * 30, "Item 1A. Risk Factors", "x" * 99
+        )
+        assert find_headings(lines) == {"1": 0, "1A": 2}
 
 
 def test_find_headings_keeps_standard_item_order() -> None:
@@ -302,6 +323,66 @@ def test_cross_references_via_contents_page_cvx() -> None:
     assert s["15"].text.startswith("(a)The following documents are filed")
 
 
+def test_index_only_filing_cross_reference_c() -> None:
+    # Citi has no Item headings; its cross-reference index maps Items to pages.
+    s = sections("c-20251231-pages.htm")
+    assert missing_items(list(s.values())) == []
+    assert s["1"].title == "Item 1. Business"
+    assert s["1"].text.startswith("OVERVIEW")
+    assert s["1A"].text.startswith("RISK FACTORS")
+    # Pages 8-36 are listed under Item 1 (4-36) and Item 7 (8-36): the narrower wins.
+    assert s["7"].text.startswith("MANAGEMENT")
+    assert "MANAGEMENT" not in s["1"].text
+    # Pages 64-120 tie between Items 7 and 7A: the earlier Item keeps them.
+    assert "MANAGING GLOBAL RISK" in s["7"].text
+    # Page 165 is in Item 8 (134-298) and Item 7A (165-169): 7A's range is narrower.
+    assert s["7A"].text.startswith("4. INTEREST INCOME AND EXPENSE")
+    assert s["8"].text.startswith("CONSOLIDATED FINANCIAL STATEMENTS")
+    assert "INTEREST INCOME AND EXPENSE" not in s["8"].text
+
+
+def test_index_entries_continue_page_ranges_across_lines() -> None:
+    lines = lines_of(
+        "1. Business 4\u201336, 121\u2013127,",
+        "129, 160\u2013164,",
+        "299\u2013300",
+        "3. Legal Proceedings\u2014See Note 30 to the Statements 287\u2013293",
+        "11. Executive Compensation **",
+    )
+    assert index_entries(lines) == {
+        "1": ("Business", [(4, 36), (121, 127), (129, 129), (160, 164), (299, 300)]),
+        # "Note 30" is in the title, not a page.
+        "3": ("Legal Proceedings\u2014See Note 30 to the Statements", [(287, 293)]),
+    }
+
+
+def test_index_only_filing_contents_table_ms() -> None:
+    # Morgan Stanley's contents table lists title, Item ("I 1", "1A") and first page.
+    s = sections("ms-20251231-pages.htm")
+    assert missing_items(list(s.values())) == []
+    assert s["1"].title == "Item 1. Business"
+    assert "Business\nOverview" in s["1"].text
+    assert "Risk Factors" in s["1A"].text.split("\n")[1]
+    # Each Item runs until the next listed Item starts.
+    assert "Risk Factors\nFor a discussion" not in s["1"].text
+    assert "REPORT OF INDEPENDENT REGISTERED" in s["8"].text
+    assert "REPORT OF INDEPENDENT REGISTERED" not in s["7A"].text
+
+
+def test_item_8_stub_resolves_to_back_statements_tjx() -> None:
+    s = sections("tjx-20260131-pages.htm")
+    assert "pages F-1 through F-38" in (s["8"].cross_reference or "")
+    assert s["8"].text.startswith(
+        "Report of Independent Registered Public Accounting Firm"
+    )
+    assert s["8"].text.endswith("F-38")
+    # The statements sit after the signatures, physically under Item 16, which
+    # keeps its own text and the F-1 index page that lists them.
+    assert "To the Board of Directors" in s["8"].text
+    assert "To the Board of Directors" not in s["16"].text
+    assert "SIGNATURES" in s["16"].text
+
+
 # --- parse_all -------------------------------------------------------------------
 
 
@@ -338,3 +419,19 @@ def test_parse_all_logs_failures_and_continues(
     assert out["missing_items"] == []
     assert out["fiscal_year"] == 2024  # fixture has no dei tag: from the report date
     assert {"1", "1A", "7", "7A", "8"} <= {s["item"] for s in out["sections"]}
+
+
+def test_parse_all_warns_on_repeated_fiscal_years(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Two filings of one company tagged with the same year (Kroger's tagging errors).
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / "a.htm").write_text(
+        (FIXTURES / "aapl-20240928-pages.htm").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    filings = [filing("AAPL", "a.htm"), filing("AAPL", "a.htm")]
+    with caplog.at_level(logging.WARNING, logger="ingest.parse"):
+        parse_all(raw, tmp_path / "parsed", filings)
+    assert "AAPL: 2 filings tagged fiscal 2024" in caplog.text
