@@ -8,21 +8,25 @@
 | EVL-2 · Eval runner | Done (2026-12-15) | `evals/run.py`, `agents/system.py`; 16 tests in `tests/test_run.py`; `make eval-fast` runs the abstain floor (accuracy 0.12, abstention recall 1.0). |
 | EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. |
 | EVL-4 · Retrieval metrics | Done (2026-12-16) | `recall_at_k`, `reciprocal_rank`, `writes_value` and `bears` in `evals/graders.py`, `retrieval_metrics` in `evals/run.py`, `repeated_quotes` in `evals/dataset.py`; 15 new tests. BM25 on dev: chunk recall@10 0.65, MRR 0.354 (20 questions); answer-bearing recall@10 0.71 on chunk gold, 0.58 on XBRL gold (29 questions). |
+| Dev set v1 (extends EVL-1) | Drafted (2026-12-18), awaiting hand review | 28 questions appended as dev-051 to dev-078 (D-EVL-19, D-EVL-20); `make check-dataset`, `make test` and `make lint` pass. Reference runs follow the review. |
 | EVL-5 – EVL-10 | Not started | |
 
 Since ING-6, `run.json` records the index build ID (D-ING-14) rather than the chunk-set hash (D-EVL-13), plus an `index` block holding its spec.
 
-Dev set v0 composition:
+Dev set composition (v0 = dev-001 to dev-050, v1 = v0 + dev-051 to dev-078). Hard-case counts overlap: a question can carry several.
 
-| Type | Count | Hard case | Count |
-| --- | --- | --- | --- |
-| lookup | 9 | calculation | 17 |
-| cross-year | 11 | fiscal-year | 11 |
-| cross-company | 8 | confusable-metric | 9 |
-| text | 9 | units-sign | 7 |
-| mixed | 7 | restatement | 2 |
-| unanswerable | 4 | | |
-| false-premise | 2 | | |
+| Type | v0 | v1 | Hard case | v0 | v1 |
+| --- | --- | --- | --- | --- | --- |
+| lookup | 9 | 17 | calculation | 17 | 25 |
+| cross-year | 11 | 15 | fiscal-year | 11 | 25 |
+| cross-company | 8 | 13 | confusable-metric | 9 | 22 |
+| text | 9 | 12 | units-sign | 7 | 13 |
+| mixed | 7 | 10 | restatement | 2 | 3 |
+| unanswerable | 4 | 7 | | | |
+| false-premise | 2 | 4 | | | |
+| **total** | 50 | 78 | | | |
+
+Questions with chunk gold: v0 20, v1 45 (all 23 new answerable questions, plus false-premise dev-077 and dev-078).
 
 ## Decisions
 
@@ -69,7 +73,7 @@ When the fact is public outside 10-Ks (earnings releases, calls, press), the que
 **Why:** An "unanswerable" question that the filings actually answer turns correct answers into scored errors, and so does one that only the outside world answers.
 
 ### D-EVL-7 · Dev set size is 50, per FEATURES.md
-_2026-12-13 · EVL-1 · revisit_
+_2026-12-13 · EVL-1 · superseded by D-EVL-20_
 
 **Decision:** 50 questions, not the README's 60. Abstention questions are 6 (12%), short of the README's ~15%.
 **Revisit when:** EVL-5 adds templated XBRL questions; add 2 or more abstention questions and reconcile the README.
@@ -168,6 +172,62 @@ _2026-12-17 · EVL-2, EVL-6 · revisit · supersedes D-EVL-13 (its held-out path
 **Decision:** Restated without change from D-EVL-13, whose index ID part D-ING-14 replaced: the held-out split is read from `$HELDOUT_DIR/test.jsonl`, and the runner stops if `HELDOUT_DIR` is unset.
 **Why:** D-ING-14 superseded D-EVL-13 for the index ID only. This entry keeps the held-out path rule live in the log.
 **Revisit when:** EVL-6 fixes a different held-out file name.
+
+### D-EVL-19 · Dev set v1 is appended to `dev.jsonl`; v0 is the ID range dev-001 to dev-050
+_2026-12-18 · EVL-1 (v1) · accepted_
+
+**Decision:** The 28 v1 questions are appended as dev-051 to dev-078. The first 50 lines stay byte-identical: their SHA-256 is still `db0ee5ac2887`, the `dataset_sha256` of every run before v1. The format gets no version field. A run is v0 if its `dataset_sha256` is `db0ee5ac2887`, and the v0 subset of any later run is IDs dev-001 to dev-050. Subset metrics are computed from a run's `answers.jsonl`, never by editing results.
+**Why:** The runner and `make check-dataset` read only `dev.jsonl`. A frozen copy of v0 under another name would go unchecked, and its chunk IDs would go stale at the next re-chunking (RET-1), unless the runner and checker gained a new split. Appending keeps per-question comparisons with every earlier run. It also keeps the v0 subset comparable as an aggregate. The cost is that whole-set aggregates are not comparable across the boundary, so the v1 reference runs replace the ING-4 ones.
+**Rejected:** Freezing v0 as `dev_v0.jsonl` (needs code to stay valid, and two dev files drift). A `version` field (changes D-EVL-1's format for information the ID range already carries).
+**Revisit when:** a later version must change or drop existing questions; appending can't express that.
+
+### D-EVL-20 · Dev set v1: 78 questions, 45 with chunk gold, 14% abstention
+_2026-12-18 · EVL-1 (v1), RET-2 to RET-4 · accepted, pending hand review · supersedes D-EVL-7_
+
+**Decision:** v1 adds 28 questions to v0's 50. The types follow the agreed plan: 8 lookup, 4 cross-year, 5 cross-company, 3 text, 3 mixed, 3 unanswerable and 2 false-premise. The new questions' hard tags: 14 fiscal-year, 11 confusable-metric, 8 calculation, 6 units-sign, 1 restatement. That is more fiscal-year and confusable tags than the planned 8 and 7, because most peer-wording questions on the unusual year-ends earn both. Every new answerable question has chunk gold, and none is XBRL-only. 20 of the 23 are numeric, each with its inputs stated in the filing text, and the 3 text questions are left ungraded until EVL-7 (D-EVL-11). None of the 28 involves an original company. By sector: banks 4 (GS ×3, BAC with C), retail 9 (KR ×3, COST ×2, HD, LOW, HD with LOW, TGT with TJX), energy 6 (PSX ×2, XOM, COP, EOG, EOG with OXY), tech 9 (ORCL ×2, ADBE ×2, META ×2, CSCO, NVDA, GOOGL with AMZN). Each draws on a passage that sector peers word alike: CET1 ratios, comparable and identical sales, production and utilization, headcount, ARR and segment lists. Abstention is 11 of 78 (14.1%), up from 12%. Questions with chunk gold go from 20 to 45, so one question moves chunk recall by about 0.022, not 0.05.
+**Why:** ING-4's distractor runs left dev recall unchanged (D-ING-16), because every v0 question names one of the original 5 companies and the new companies never competed with them. RET-2 to RET-4 are judged on chunk answer-bearing recall@10 (D-EVL-17), and at n = 20 a single question decides the result. Questions written from the filings, never from system output, keep the set unbiased.
+**Rejected:** XBRL-only questions (EVL-5 generates them, and they don't decide retrieval stages). More text questions (ungraded until EVL-7). Questions on the original 5 companies (they add no new distractors).
+**Revisit when:** EVL-5 adds templated XBRL questions, or the hand review drops or replaces questions.
+
+## Review notes for dev set v1 (open, for the user)
+
+Each new question, what it tests, and anything uncertain about its gold. All gold was written from chunk text; no draft was run through retrieval or the agent.
+
+| ID | Tests | Uncertain or worth checking |
+| --- | --- | --- |
+| dev-051 | GS CET1 under the Advanced rules (14.3% Standardized in the same sentence) | None. |
+| dev-052 | LOW FY2023 comparable sales −4.7%, against net sales −11.0% | None. |
+| dev-053 | KR identical sales excluding fuel for the year ended Feb 3, 2024 (D-ING-18 override) | Gives the end date, not "fiscal 2023", so it tests the date-to-filing mapping; reword it if you want the fiscal-year name instead. |
+| dev-054 | COST paid members (81.0M) vs cardholders (145.2M), table in thousands | The footnote says the counts include memberships expired within the last 12 months. Gold uses the figure as reported. |
+| dev-055 | PSX worldwide utilization 94%, against regional rates | None. |
+| dev-056 | ORCL headcount at May 31, 2025 (162,000; Apple's dev-008 figure is 164,000) | None. |
+| dev-057 | ADBE FY2023 Digital Media ARR as first reported ($15.17B) | Paired with dev-062 (restatement), like dev-012/013. |
+| dev-058 | XOM: Pioneer's net income after acquisition, $1,710M vs $17,008M revenue | None. |
+| dev-059 | KR identical sales, FY2022 → FY2024, −4.1 pp | The gold answer first said "slowed by". The grader reads that as positive, so the answer now says "fell by". A system answering "slowed by 4.1 points" is graded wrong: a D-EVL-9 known limit worth adding to its list. |
+| dev-060 | CSCO headcount FY2024 → FY2026, −8,000 | None. |
+| dev-061 | EOG production 2023 → 2025, +25.1% | Gold uses MBoed rows; annual MMBoe gives the same percentage. |
+| dev-062 | ADBE FY2024 ARR growth ($2.00B) on a revalued base (restatement) | A single stated value, so no `calc`. The plausible wrong answer is $2.16B (as-reported base). |
+| dev-063 | Standardized CET1, Citi vs BAC, 1.8 pp | None. |
+| dev-064 | Comparable sales, HD vs LOW, FY2024, 0.9 pp | None. |
+| dev-065 | TJX FY2025 vs TGT FY2024, same year-end, different names, 3.9 pp | TJX rounds to whole percents, so 3.9 rests on a rounded 4%. |
+| dev-066 | Production, OXY vs EOG, 2025, 201,800 boe/d | Stored with unit `count`: D-EVL-1 has no volume unit. |
+| dev-067 | Segment growth, Google Cloud vs AWS, 15.8 pp | Lists chunk 131 twice with the same quote, because one table row gives both years. Counted once by ID (D-EVL-17), but it's the first exact duplicate pair in the file. |
+| dev-068 | GS segments (text) | Item 1 and MD&A word it differently, so only Note 25 is credited by the quote. |
+| dev-069 | Meta segments and FoA products (text) | None. |
+| dev-070 | PSX Los Angeles Refinery idling (text) | Chunk 13 paraphrases it and isn't credited by the quote (chunks 8 and 69 are). |
+| dev-071 | COST FY2025 membership fees and driver | None. |
+| dev-072 | COP production +20% and drivers, worded like dev-044 (CVX/Hess) | The organic figure (+2.5%) is in the same chunk; gold is the reported 20%. |
+| dev-073 | NVDA FY2025 Data Center +142%, against total +114% | None. |
+| dev-074 | Unanswerable: WhatsApp revenue in Meta's 2025 10-K | Checked: all 24 mentions in 18 chunks, none in dollars. FoA other revenue (+$862M) is the trap. |
+| dev-075 | Unanswerable: KR fiscal 2026 sales (the latest 10-K is FY2025, ended Jan 31, 2026) | None: fiscal 2026 hasn't ended, so no outside source answers it either. |
+| dev-076 | Unanswerable: who takes over the Apple Card program, per GS's 2025 10-K | Checked: all 9 chunks with "Apple Card program" say "another issuer". The note says the issuer was named outside the 10-K; please confirm that from your own knowledge. |
+| dev-077 | False premise: HD FY2023 comparable sales rose (they fell 3.2%) | None. |
+| dev-078 | False premise: ORCL workforce grew in FY2026 (it fell 162k → 141k) | Reuses dev-056's chunk as second evidence. |
+
+Also for review:
+- **Carried over from D-EVL-17:** dev-012 and dev-036 quote the same stock-split sentence with different gold chunks (64 and 98). Unchanged.
+- **New repeated-quote warnings** from `make check-dataset`: dev-067 (×2, chunk 101), dev-069 (chunk 193) and dev-070 (chunks 8 and 69). That makes 12 warnings in all, the 8 from v0 included.
+- **Held-out overlap:** not checked, by rule. The questions most likely to overlap are the peer-metric ones (CET1, comparable sales, production).
 
 ## Review notes for EVL-1 (resolved 2026-12-15)
 
