@@ -12,7 +12,10 @@ answer and compares it with the gold value, which the dataset stores in base uni
   day in a date are skipped). Answers must lead with the figure they claim.
 - **Units:** scale words and abbreviations (thousand, million, bn, M, ...) are
   applied, so "$391.0 billion" and "$391,035 million" are the same number. Oil and
-  gas volumes use M for thousand and MM for million ("201.8 Mboe/d", "449.8 MMBoe").
+  gas volume prefixes written onto the unit, in any case, use k or M for thousand
+  and MM for million ("201.8 Mboe/d", "202 kboe/d", "449.8 MMBoe"); B and T before
+  cf mean billion and trillion ("1.2 Bcf"). A free-standing M ("201.8 M boe/d")
+  stays million.
 - **Sign:** a minus sign, accounting parentheses ("$(42,012)") or a direction word
   just before the number ("fell by", "net cash used of", "a loss of") make it
   negative. The sign must match the gold value.
@@ -31,6 +34,9 @@ from dataclasses import dataclass
 from evals.dataset import Evidence
 
 TOLERANCE = 0.01
+
+# Oil and gas volume prefixes, written onto the unit (Mboe/d, MMcf, Bcf).
+_VOLUME_PREFIXES = {"k": 1e3, "m": 1e3, "mm": 1e6, "b": 1e9, "t": 1e12}
 
 _SCALES = {
     "thousand": 1e3,
@@ -58,7 +64,7 @@ _QUANTITY = re.compile(
     (?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d*\.\d+|\d+)(?![\d,]*\d)
     (?P<close>\))?
     (?:\s*(?P<scale>(?i:thousand|million|billion|trillion)s?|bn|mn|mm|tn|[KMBT])\b
-      |\s*(?P<vol>MM|M)(?=(?i:boe|bbl|bo\b|bopd|cf)))?
+      |\s*(?P<vol>(?i:mm|m|k)(?=(?i:boe|bbl|bo\b|bopd|oe|cf))|(?i:b|t)(?=(?i:cf))))?
     (?:\s*(?P<pct>%|(?i:percent(?:age\s+points?)?|per\s+cent|pp|pts?|points?)\b)
       |\s*(?P<bps>(?i:basis\s+points?|bps)\b))?
     """,
@@ -113,7 +119,7 @@ def extract_quantities(text: str) -> list[Quantity]:
         if scale:
             value *= _SCALES[scale.lower().rstrip("s")]
         elif m["vol"]:
-            value *= 1e6 if m["vol"] == "MM" else 1e3
+            value *= _VOLUME_PREFIXES[m["vol"].lower()]
         if m["bps"]:
             value /= 100
         parens = (m["open"] or m["open2"]) and m["close"]

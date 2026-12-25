@@ -122,6 +122,15 @@ def test_years_and_dates_are_not_counts() -> None:
         ("EOG produced 449.8 MMBoe.", 449_800_000, True),
         ("Occidental, by 201.8 MMboe/d.", 201_800, False),  # MM is million
         ("EOG produced 201.8 M barrels.", 201_800, False),  # plain M stays million
+        ("Occidental, by about 202 kboe/d.", 201_800, True),
+        ("Occidental, by 201.8 mboe/d.", 201_800, True),  # any case
+        ("XOM produced 4,333 koebd.", 4_333_000, True),
+        ("Gas output was 2,533 mmcfd.", 2_533_000_000, True),
+        ("Reserves rose by 1.2 Bcf.", 1_200_000_000, True),
+        ("Proved reserves are 12.5 Tcf.", 12_500_000_000_000, True),
+        ("Occidental, by 201.8 M boe/d.", 201_800, False),  # spaced M is million
+        ("Occidental, by 201.8 M boe/d.", 201_800_000, True),
+        ("EOG produced 201.8 boe/d.", 201.8, True),  # no prefix, no scale
     ],
 )
 def test_oil_and_gas_volume_prefixes(answer: str, gold: float, correct: bool) -> None:

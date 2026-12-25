@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | EVL-1 · Dev set v0 | Done (2026-12-15), after hand review | 50 questions in `evals/datasets/dev.jsonl`; `make check-dataset` passes; 18 tests in `tests/test_dataset.py`. |
 | EVL-2 · Eval runner | Done (2026-12-15) | `evals/run.py`, `agents/system.py`; 16 tests in `tests/test_run.py`; `make eval-fast` runs the abstain floor (accuracy 0.12, abstention recall 1.0). |
-| EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. Since D-EVL-22: oil and gas volume prefixes and per-question `accept` ranges, 18 more tests. |
+| EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. Since D-EVL-22 and D-EVL-23: oil and gas volume prefixes and per-question `accept` ranges, 27 more tests. |
 | EVL-4 · Retrieval metrics | Done (2026-12-16) | `recall_at_k`, `reciprocal_rank`, `writes_value` and `bears` in `evals/graders.py`, `retrieval_metrics` in `evals/run.py`, `repeated_quotes` in `evals/dataset.py`; 15 new tests. BM25 on dev: chunk recall@10 0.65, MRR 0.354 (20 questions); answer-bearing recall@10 0.71 on chunk gold, 0.58 on XBRL gold (29 questions). |
 | Dev set v1 (extends EVL-1) | Done (2026-12-24), after hand review | 28 questions appended as dev-051 to dev-078 (D-EVL-19, D-EVL-21); `make check-dataset`, `make test` and `make lint` pass. BM25 reference run `20261225T065730Z_rag-bm25_53cbe09`: accuracy 0.530, chunk answer-bearing recall@10 0.569 (46 questions). |
 | EVL-5 – EVL-10 | Not started | |
@@ -231,7 +231,20 @@ _2026-12-24 · EVL-3, EVL-1 (v1) · accepted · refines D-EVL-9 and D-EVL-1_
 **Known limits:** dev-076's note credits a non-abstaining answer that names Chase as outside information, but D-EVL-11 still grades it wrong. dev-059's "slowed by 4.1 points" is still graded positive.
 **Revisit when:** EVL-7's judge grades abstain and text answers, or more questions need an `accept` range (then consider stating the rule in the dataset docstring's checklist).
 
-## Review notes for dev set v1 (resolved 2026-12-24)
+### D-EVL-23 · Volume prefixes are read in any case, with k for thousand and B/T for gas
+_2026-12-24 · EVL-3 · accepted · refines D-EVL-22_
+
+**Decision:** A volume prefix written onto its unit is read case-insensitively:
+- `k` and `M` mean thousand ("202 kboe/d", "201.8 mboe/d", "4,333 koebd"), and `MM` means million.
+- `B` and `T` before `cf` mean billion and trillion ("1.2 Bcf", "12.5 Tcf").
+- `oe` is added to the units, for Exxon's "koebd".
+- A free-standing `M` ("201.8 M boe/d") still means million, as in "$5 M".
+
+**Why:** Code review found that D-EVL-22's rule, which covered only uppercase `M`/`MM` and no gas prefixes, graded correct rewordings of dev-066 wrong. The user chose to keep a spaced `M` as million, so the grader's reading of "M" outside an attached unit doesn't change.
+**Eval:** none on the baseline: run `20261225T071629Z_rag-bm25_456e09c` has the same per-question results as the reference run `20261225T065730Z`. Unit tests: 9 more volume cases.
+**Rejected:** Reading a spaced `M` before a volume unit as thousand (the user kept it as million; it would also make "M" mean different things depending on the next word).
+**Revisit when:** a dev or test answer writes volumes in another form (for example "thousand barrels of oil equivalent per day").
+
 
 Each new question, what it tests, and what was uncertain about its gold when drafted. All gold was written from chunk text; no draft was run through retrieval or the agent. The review outcome follows the table.
 
