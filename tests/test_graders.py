@@ -146,6 +146,11 @@ def test_oil_and_gas_volume_prefixes(answer: str, gold: float, correct: bool) ->
     assert grade_numeric(answer, gold, "count").correct is correct
 
 
+def test_dollar_amounts_are_not_volume_scaled() -> None:
+    assert grade_numeric("Gas sold for $3.50 Mcf.", 3.50, "USD/share").correct
+    assert grade_numeric("Gas sold for $3.50 per Mcf.", 3.50, "USD/share").correct
+
+
 @pytest.mark.parametrize(
     ("answer", "first"),
     [
@@ -153,6 +158,8 @@ def test_oil_and_gas_volume_prefixes(answer: str, gold: float, correct: bool) ->
         ("A 2023 MBO took it private; 8,000 jobs.", 8_000),
         ("5 Koenig plants employ 8,000 people.", 5),
         ("5 McFarland sites employ 8,000 people.", 5),
+        ("Moe's has 5 Moe's stores and 8,000 jobs.", 5),
+        ("5 MOE staff and 8,000 jobs.", 5),
     ],
 )
 def test_words_after_a_number_are_not_volume_units(answer: str, first: float) -> None:

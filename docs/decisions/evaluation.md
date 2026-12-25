@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | EVL-1 · Dev set v0 | Done (2026-12-15), after hand review | 50 questions in `evals/datasets/dev.jsonl`; `make check-dataset` passes; 18 tests in `tests/test_dataset.py`. |
 | EVL-2 · Eval runner | Done (2026-12-15) | `evals/run.py`, `agents/system.py`; 16 tests in `tests/test_run.py`; `make eval-fast` runs the abstain floor (accuracy 0.12, abstention recall 1.0). |
-| EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. Since D-EVL-22 to D-EVL-24: oil and gas volume prefixes and per-question `accept` ranges, 40 more tests. |
+| EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. Since D-EVL-22 to D-EVL-25: oil and gas volume prefixes and per-question `accept` ranges, 43 more tests. |
 | EVL-4 · Retrieval metrics | Done (2026-12-16) | `recall_at_k`, `reciprocal_rank`, `writes_value` and `bears` in `evals/graders.py`, `retrieval_metrics` in `evals/run.py`, `repeated_quotes` in `evals/dataset.py`; 15 new tests. BM25 on dev: chunk recall@10 0.65, MRR 0.354 (20 questions); answer-bearing recall@10 0.71 on chunk gold, 0.58 on XBRL gold (29 questions). |
 | Dev set v1 (extends EVL-1) | Done (2026-12-24), after hand review | 28 questions appended as dev-051 to dev-078 (D-EVL-19, D-EVL-21); `make check-dataset`, `make test` and `make lint` pass. BM25 reference run `20261225T065730Z_rag-bm25_53cbe09`: accuracy 0.530, chunk answer-bearing recall@10 0.569 (46 questions). |
 | EVL-5 – EVL-10 | Not started | |
@@ -259,6 +259,15 @@ _2026-12-24 · EVL-3 · accepted · refines D-EVL-23_
 **Rejected:** Keeping bare "bo" (it collides with "MBO"). Reading "BCF" in capitals as billion cubic feet (it can't be told apart from a name).
 **Known limits:** "BCF" and "TCF" in capitals and "Mbo" are read without a prefix.
 **Revisit when:** a dev or test answer writes volumes in a form not listed.
+
+### D-EVL-25 · Dollar amounts are never volume-scaled; bare "oe" is not a unit
+_2026-12-25 · EVL-3 · accepted · refines D-EVL-24_
+
+**Decision:** A volume prefix is applied only to a plain number, never to a `$` amount, so "$3.50 Mcf" is $3.50. `oe` counts as a unit only as oebd, oe/d or oed, so Exxon's "koebd" still reads as thousand. Uppercase volume acronyms after a number ("2024 KBD", "5 MCFE") are still read as volumes.
+**Why:** Code review found that "$3.50 Mcf" read as $3,500, because the prefix applied whether or not a dollar sign matched. Bare `oe` also matched names ("5 Moe's stores" read as 5,000; "MOE" did the same). Bare `oe` existed only for "koebd", which `oebd` already covers.
+**Eval:** none on the baseline: run `20261225T091232Z_rag-bm25_ed12724` has the same per-question results as the reference run `20261225T065730Z`. Unit tests: 1 dollar test (2 cases) and 2 more name cases.
+**Rejected:** A case-sensitive prefix, which the review suggested. It would break forms the filings use, such as "MBOE" and "MB/D", while "KBD" and "MCFE" after a number really are volumes.
+**Revisit when:** a dev or test answer writes a price as a bare "$X Mcf" that should be read differently, or names after numbers still misread.
 
 ## Review notes for dev set v1 (resolved 2026-12-24)
 

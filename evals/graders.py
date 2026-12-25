@@ -16,7 +16,8 @@ answer and compares it with the gold value, which the dataset stores in base uni
   k or M for thousand and MM for million, in any case ("201.8 Mboe/d", "202 kboe/d",
   "449.8 MMBoe", "2,000 Kbpd", "1,850 MB/D"); B for billion before boe ("1.2 BBOE");
   B and T before a lowercase cf ("1.2 Bcf", "12.5 Tcf", so the name "TCF" is not a
-  unit). A free-standing M ("201.8 M boe/d") stays million.
+  unit). A free-standing M ("201.8 M boe/d") stays million. Dollar amounts are never
+  volume-scaled ("$3.50 Mcf" is $3.50).
 - **Sign:** a minus sign, accounting parentheses ("$(42,012)") or a direction word
   just before the number ("fell by", "net cash used of", "a loss of") make it
   negative. The sign must match the gold value.
@@ -55,7 +56,9 @@ _SCALES = {
 }
 
 # Units a k/M/MM prefix may be written onto; each must end the word.
-_SMALL_UNITS = r"boe(?:/d|d|pd)?|bbls?(?:/d|d)?|bopd|bod|b/d|bpd|bd|oe(?:bd|/d|d)?|cf(?:e|/d|d|ed)?"
+_SMALL_UNITS = (
+    r"boe(?:/d|d|pd)?|bbls?(?:/d|d)?|bopd|bod|b/d|bpd|bd|oe(?:bd|/d|d)|cf(?:e|/d|d|ed)?"
+)
 
 _QUANTITY = re.compile(
     r"""
@@ -124,7 +127,7 @@ def extract_quantities(text: str) -> list[Quantity]:
         value = float(num.replace(",", ""))
         if scale:
             value *= _SCALES[scale.lower().rstrip("s")]
-        elif m["vol"]:
+        elif m["vol"] and not m["dollar"]:  # "$3.50 Mcf" is a price per Mcf
             value *= _VOLUME_PREFIXES[m["vol"].lower()]
         if m["bps"]:
             value /= 100
