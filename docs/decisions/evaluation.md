@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | EVL-1 · Dev set v0 | Done (2026-12-15), after hand review | 50 questions in `evals/datasets/dev.jsonl`; `make check-dataset` passes; 18 tests in `tests/test_dataset.py`. |
 | EVL-2 · Eval runner | Done (2026-12-15) | `evals/run.py`, `agents/system.py`; 16 tests in `tests/test_run.py`; `make eval-fast` runs the abstain floor (accuracy 0.12, abstention recall 1.0). |
-| EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. Since D-EVL-22 and D-EVL-23: oil and gas volume prefixes and per-question `accept` ranges, 27 more tests. |
+| EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. Since D-EVL-22 and D-EVL-23: oil and gas volume prefixes and per-question `accept` ranges, 29 more tests. |
 | EVL-4 · Retrieval metrics | Done (2026-12-16) | `recall_at_k`, `reciprocal_rank`, `writes_value` and `bears` in `evals/graders.py`, `retrieval_metrics` in `evals/run.py`, `repeated_quotes` in `evals/dataset.py`; 15 new tests. BM25 on dev: chunk recall@10 0.65, MRR 0.354 (20 questions); answer-bearing recall@10 0.71 on chunk gold, 0.58 on XBRL gold (29 questions). |
 | Dev set v1 (extends EVL-1) | Done (2026-12-24), after hand review | 28 questions appended as dev-051 to dev-078 (D-EVL-19, D-EVL-21); `make check-dataset`, `make test` and `make lint` pass. BM25 reference run `20261225T065730Z_rag-bm25_53cbe09`: accuracy 0.530, chunk answer-bearing recall@10 0.569 (46 questions). |
 | EVL-5 – EVL-10 | Not started | |

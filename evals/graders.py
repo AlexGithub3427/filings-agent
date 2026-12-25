@@ -112,7 +112,7 @@ def extract_quantities(text: str) -> list[Quantity]:
             kind = "%"
         else:
             kind = "number"
-            is_year = re.fullmatch(r"(19|20)\d\d", num) and not scale
+            is_year = re.fullmatch(r"(19|20)\d\d", num) and not (scale or m["vol"])
             if is_year or _MONTH_BEFORE.search(before):
                 continue
         value = float(num.replace(",", ""))

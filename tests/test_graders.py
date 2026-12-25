@@ -131,6 +131,8 @@ def test_years_and_dates_are_not_counts() -> None:
         ("Occidental, by 201.8 M boe/d.", 201_800, False),  # spaced M is million
         ("Occidental, by 201.8 M boe/d.", 201_800_000, True),
         ("EOG produced 201.8 boe/d.", 201.8, True),  # no prefix, no scale
+        ("Production was 2010 Mboe/d.", 2_010_000, True),  # not a year
+        ("Gas output was 1990 MMcf/d.", 1_990_000_000, True),
     ],
 )
 def test_oil_and_gas_volume_prefixes(answer: str, gold: float, correct: bool) -> None:
