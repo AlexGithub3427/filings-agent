@@ -12,10 +12,11 @@ answer and compares it with the gold value, which the dataset stores in base uni
   day in a date are skipped). Answers must lead with the figure they claim.
 - **Units:** scale words and abbreviations (thousand, million, bn, M, ...) are
   applied, so "$391.0 billion" and "$391,035 million" are the same number. Oil and
-  gas volume prefixes written onto the unit, in any case, use k or M for thousand
-  and MM for million ("201.8 Mboe/d", "202 kboe/d", "449.8 MMBoe"); B and T before
-  cf mean billion and trillion ("1.2 Bcf"). A free-standing M ("201.8 M boe/d")
-  stays million.
+  gas volume prefixes count only when written onto a whole unit that ends there:
+  k or M for thousand and MM for million, in any case ("201.8 Mboe/d", "202 kboe/d",
+  "449.8 MMBoe", "2,000 Kbpd", "1,850 MB/D"); B for billion before boe ("1.2 BBOE");
+  B and T before a lowercase cf ("1.2 Bcf", "12.5 Tcf", so the name "TCF" is not a
+  unit). A free-standing M ("201.8 M boe/d") stays million.
 - **Sign:** a minus sign, accounting parentheses ("$(42,012)") or a direction word
   just before the number ("fell by", "net cash used of", "a loss of") make it
   negative. The sign must match the gold value.
@@ -53,6 +54,9 @@ _SCALES = {
     "t": 1e12,
 }
 
+# Units a k/M/MM prefix may be written onto; each must end the word.
+_SMALL_UNITS = r"boe(?:/d|d|pd)?|bbls?(?:/d|d)?|bopd|bod|b/d|bpd|bd|oe(?:bd|/d|d)?|cf(?:e|/d|d|ed)?"
+
 _QUANTITY = re.compile(
     r"""
     (?<![\w.,$])
@@ -64,10 +68,12 @@ _QUANTITY = re.compile(
     (?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d*\.\d+|\d+)(?![\d,]*\d)
     (?P<close>\))?
     (?:\s*(?P<scale>(?i:thousand|million|billion|trillion)s?|bn|mn|mm|tn|[KMBT])\b
-      |\s*(?P<vol>(?i:mm|m|k)(?=(?i:boe|bbl|bo\b|bopd|oe|cf))|(?i:b|t)(?=(?i:cf))))?
+      |\s*(?P<vol>(?i:mm|m|k)(?=(?i:{_SMALL_UNITS})(?![A-Za-z]))
+        |(?i:b)(?=(?i:boe(?:/d|d|pd)?)(?![A-Za-z]))
+        |[bBtT](?=cf[ed]?(?![A-Za-z]))))?
     (?:\s*(?P<pct>%|(?i:percent(?:age\s+points?)?|per\s+cent|pp|pts?|points?)\b)
       |\s*(?P<bps>(?i:basis\s+points?|bps)\b))?
-    """,
+    """.replace("{_SMALL_UNITS}", _SMALL_UNITS),
     re.VERBOSE,
 )
 # A direction word, then only filler words, right before the number.

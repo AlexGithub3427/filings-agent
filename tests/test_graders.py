@@ -133,10 +133,31 @@ def test_years_and_dates_are_not_counts() -> None:
         ("EOG produced 201.8 boe/d.", 201.8, True),  # no prefix, no scale
         ("Production was 2010 Mboe/d.", 2_010_000, True),  # not a year
         ("Gas output was 1990 MMcf/d.", 1_990_000_000, True),
+        ("Throughput was up 2,000 Kbpd.", 2_000_000, True),
+        ("Throughput was up 2,000 kb/d.", 2_000_000, True),
+        ("Crude runs were 1,850 MB/D.", 1_850_000, True),  # Phillips 66's unit
+        ("Crude runs were 1,850 MBD.", 1_850_000, True),
+        ("Oil output was 522 Mbod.", 522_000, True),
+        ("Reserves were 1.2 BBOE.", 1_200_000_000, True),
+        ("Reserves were 1.2 Bboe.", 1_200_000_000, True),
     ],
 )
 def test_oil_and_gas_volume_prefixes(answer: str, gold: float, correct: bool) -> None:
     assert grade_numeric(answer, gold, "count").correct is correct
+
+
+@pytest.mark.parametrize(
+    ("answer", "first"),
+    [
+        ("In 2021 TCF Financial merged with Huntington; 8,000 jobs.", 8_000),
+        ("A 2023 MBO took it private; 8,000 jobs.", 8_000),
+        ("5 Koenig plants employ 8,000 people.", 5),
+        ("5 McFarland sites employ 8,000 people.", 5),
+    ],
+)
+def test_words_after_a_number_are_not_volume_units(answer: str, first: float) -> None:
+    counts = [q for q in extract_quantities(answer) if q.kind == "number"]
+    assert counts[0].value == first
 
 
 @pytest.mark.parametrize(
