@@ -6,9 +6,9 @@
 | --- | --- | --- |
 | EVL-1 · Dev set v0 | Done (2026-12-15), after hand review | 50 questions in `evals/datasets/dev.jsonl`; `make check-dataset` passes; 18 tests in `tests/test_dataset.py`. |
 | EVL-2 · Eval runner | Done (2026-12-15) | `evals/run.py`, `agents/system.py`; 16 tests in `tests/test_run.py`; `make eval-fast` runs the abstain floor (accuracy 0.12, abstention recall 1.0). |
-| EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. |
+| EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. Since D-EVL-22: oil and gas volume prefixes and per-question `accept` ranges, 18 more tests. |
 | EVL-4 · Retrieval metrics | Done (2026-12-16) | `recall_at_k`, `reciprocal_rank`, `writes_value` and `bears` in `evals/graders.py`, `retrieval_metrics` in `evals/run.py`, `repeated_quotes` in `evals/dataset.py`; 15 new tests. BM25 on dev: chunk recall@10 0.65, MRR 0.354 (20 questions); answer-bearing recall@10 0.71 on chunk gold, 0.58 on XBRL gold (29 questions). |
-| Dev set v1 (extends EVL-1) | Drafted (2026-12-18), awaiting hand review | 28 questions appended as dev-051 to dev-078 (D-EVL-19, D-EVL-20); `make check-dataset`, `make test` and `make lint` pass. Reference runs follow the review. |
+| Dev set v1 (extends EVL-1) | Done (2026-12-24), after hand review | 28 questions appended as dev-051 to dev-078 (D-EVL-19, D-EVL-21); `make check-dataset`, `make test` and `make lint` pass. BM25 reference run `20261225T064243Z_rag-bm25_1ca45ca`: accuracy 0.530, chunk answer-bearing recall@10 0.569 (46 questions). |
 | EVL-5 – EVL-10 | Not started | |
 
 Since ING-6, `run.json` records the index build ID (D-ING-14) rather than the chunk-set hash (D-EVL-13), plus an `index` block holding its spec.
@@ -20,13 +20,13 @@ Dev set composition (v0 = dev-001 to dev-050, v1 = v0 + dev-051 to dev-078). Har
 | lookup | 9 | 17 | calculation | 17 | 25 |
 | cross-year | 11 | 15 | fiscal-year | 11 | 25 |
 | cross-company | 8 | 13 | confusable-metric | 9 | 22 |
-| text | 9 | 12 | units-sign | 7 | 13 |
+| text | 9 | 12 | units-sign | 7 | 14 |
 | mixed | 7 | 10 | restatement | 2 | 3 |
 | unanswerable | 4 | 7 | | | |
 | false-premise | 2 | 4 | | | |
 | **total** | 50 | 78 | | | |
 
-Questions with chunk gold: v0 20, v1 45 (all 23 new answerable questions, plus false-premise dev-077 and dev-078).
+Questions with chunk gold: v0 20, v1 46 (all 23 new answerable questions, plus unanswerable dev-076 and false-premise dev-077 and dev-078).
 
 ## Decisions
 
@@ -182,16 +182,59 @@ _2026-12-18 · EVL-1 (v1) · accepted_
 **Revisit when:** a later version must change or drop existing questions; appending can't express that.
 
 ### D-EVL-20 · Dev set v1: 78 questions, 45 with chunk gold, 14% abstention
-_2026-12-18 · EVL-1 (v1), RET-2 to RET-4 · accepted, pending hand review · supersedes D-EVL-7_
+_2026-12-18 · EVL-1 (v1), RET-2 to RET-4 · superseded by D-EVL-21 · supersedes D-EVL-7_
 
 **Decision:** v1 adds 28 questions to v0's 50. The types follow the agreed plan: 8 lookup, 4 cross-year, 5 cross-company, 3 text, 3 mixed, 3 unanswerable and 2 false-premise. The new questions' hard tags: 14 fiscal-year, 11 confusable-metric, 8 calculation, 6 units-sign, 1 restatement. That is more fiscal-year and confusable tags than the planned 8 and 7, because most peer-wording questions on the unusual year-ends earn both. Every new answerable question has chunk gold, and none is XBRL-only. 20 of the 23 are numeric, each with its inputs stated in the filing text, and the 3 text questions are left ungraded until EVL-7 (D-EVL-11). None of the 28 involves an original company. By sector: banks 4 (GS ×3, BAC with C), retail 9 (KR ×3, COST ×2, HD, LOW, HD with LOW, TGT with TJX), energy 6 (PSX ×2, XOM, COP, EOG, EOG with OXY), tech 9 (ORCL ×2, ADBE ×2, META ×2, CSCO, NVDA, GOOGL with AMZN). Each draws on a passage that sector peers word alike: CET1 ratios, comparable and identical sales, production and utilization, headcount, ARR and segment lists. Abstention is 11 of 78 (14.1%), up from 12%. Questions with chunk gold go from 20 to 45, so one question moves chunk recall by about 0.022, not 0.05.
 **Why:** ING-4's distractor runs left dev recall unchanged (D-ING-16), because every v0 question names one of the original 5 companies and the new companies never competed with them. RET-2 to RET-4 are judged on chunk answer-bearing recall@10 (D-EVL-17), and at n = 20 a single question decides the result. Questions written from the filings, never from system output, keep the set unbiased.
 **Rejected:** XBRL-only questions (EVL-5 generates them, and they don't decide retrieval stages). More text questions (ungraded until EVL-7). Questions on the original 5 companies (they add no new distractors).
 **Revisit when:** EVL-5 adds templated XBRL questions, or the hand review drops or replaces questions.
 
-## Review notes for dev set v1 (open, for the user)
+### D-EVL-21 · Dev set v1 after hand review: 78 questions, 46 with chunk gold; BM25 reference run
+_2026-12-24 · EVL-1 (v1), RET-2 to RET-4 · accepted · supersedes D-EVL-20_
 
-Each new question, what it tests, and anything uncertain about its gold. All gold was written from chunk text; no draft was run through retrieval or the agent.
+**Decision:** D-EVL-20 stands with three revisions from the hand review: dev-066, dev-067 and dev-076 (see the review outcome below). dev-076 gains chunk gold, so 46 of 78 questions have chunk gold (v0 20, new 26). dev-066 gains `units-sign`, so v1 has 14 `units-sign` questions; the new questions add 7, not D-EVL-20's 6. Abstention is unchanged at 11 of 78 (14.1%). v0's 50 lines are untouched, so D-EVL-19's subset rule holds.
+**Why:** The review confirmed the drafts' gold and fixed the three questions whose gold or grading was uncertain. dev-076's evidence sentence lets retrieval be scored on an abstain question whose trap is a passage, not a missing fact.
+**Eval:** BM25 baseline, `configs/baseline.yaml`, run `20261225T064243Z_rag-bm25_1ca45ca`. It was rerun after D-EVL-22, and the result is identical to `20261225T063706Z`. The ING-4 reference is `20261218T102836Z_rag-bm25_dc410e5` (v0 only).
+
+| Metric | ING-4 run (v0, 50) | v1 run (78) | v1 run, v0 subset | v1 run, new 28 |
+| --- | --- | --- | --- | --- |
+| accuracy | 0.488 (20/41) | 0.530 (35/66) | 0.512 (21/41) | 0.56 (14/25) |
+| numeric within 1% | 0.40 | 0.436 | | |
+| abstention recall / false abstention | 1.0 / 0.205 | 1.0 / 0.254 | | |
+| chunk recall@10 | 0.65 (n 20) | 0.50 (n 46) | 0.65 (n 20) | 0.385 (n 26) |
+| chunk answer-bearing recall@10 | 0.708 (n 20) | 0.569 (n 46) | 0.708 (n 20) | 0.461 (n 26) |
+| XBRL answer-bearing recall@10 | 0.688 (n 29) | 0.688 (n 29) | | |
+| cost | $1.20 | $1.85 | | |
+| latency p50 / p95 | 1.86 s / 3.39 s | 2.09 s / 3.43 s (first run; the rerun was served from cache) | | |
+
+- **The new questions are harder for BM25, as intended:** answer-bearing recall is 0.461 on the 26 new chunk-gold questions, against 0.708 on v0. Calculation (0/25) and cross-company (0/13) stay at 0 accuracy.
+- **On v0, retrieval is identical to the ING-4 run** for all 50 questions: the same top 10 IDs, in order. Only dev-019 changed result (wrong to right). That change is model sampling: the LLM cache was not carried over (see below), and 49 of 50 answers came back worded differently from the same retrieval.
+- **By tag (v1):** lookup 0.82, mixed 0.70, restatement 0.67, confusable-metric 0.64, fiscal-year 0.50, units-sign 0.29, cross-year 0.20. Text questions stay ungraded (D-EVL-11).
+- **Reproducibility:** this run was on a second machine. The corpus was re-ingested there from EDGAR into a folder outside iCloud, because the repo is under iCloud-synced Documents. The rebuild matches ING-4: 120 filings, the same accessions, 23,600 chunks, 21,930 (93%) within 400–800 tokens, and Items found in 120/120. Every gold quote is in its gold chunk. But the chunk-set hash differs (`8f4941296734`, against ING-4's `61fb3d861e04`), so the BM25 build ID is `bm25-467cbbfd146b`, not `bm25-67ee72f38cd9`, and the run carries a manifest warning. Some chunk file's bytes differ. Per-file SHA-256s are saved as `chunk_hashes_laptop.txt` in that machine's `DATA_DIR`. The dense index was not rebuilt.
+- **Both runs are marked dirty:** the dataset and grader changes were uncommitted. The dataset is pinned by `dataset_sha256` in `run.json`.
+- **Tracing:** Langfuse returned 401 on that machine, so neither run has traces.
+
+**Rejected:** Waiting for the original machine to run the reference (it blocks v1 for no gain, since v0 retrieval matches exactly).
+**Revisit when:** the per-file chunk hashes are compared on the original machine (record the cause in `ingestion.md`), or dense or later retrieval stages need a v1 reference.
+
+### D-EVL-22 · The numeric grader reads oil and gas volume prefixes and honors a per-question `accept` range
+_2026-12-24 · EVL-3, EVL-1 (v1) · accepted · refines D-EVL-9 and D-EVL-1_
+
+**Decision:**
+- **Oil and gas volume prefixes:** `M` and `MM` attached to boe, bbl, bo, bopd or cf mean thousand and million ("201.8 Mboe/d", "449.8 MMBoe"). A free-standing `M` still means million.
+- **`accept` range:** a numeric question may set `accept: [lo, hi]` in base units. When it is set, an answer is correct if its first number of the gold's kind is in the range, replacing the 1% and stated-precision rules. The sign rule still applies. `make check-dataset` requires the range to contain `value`. dev-067 is the only question that uses it, at [15.8, 16.2].
+**Why:** Two dev-066 and dev-067 grading notes were not enforced (review outcome below). Filings write production in Mboe/d, so a correct answer copying the filing's unit was graded wrong. dev-067 has two legitimate derivations, 16.12 pp from Note 10's dollars and 15.8 pp from the MD&A's rounded 20%, which are 2% apart. A general rule loose enough to pass both would pass wrong answers on every `%` question.
+**Eval:** none on the baseline: runs `20261225T063706Z` (before) and `20261225T064243Z` (after) are identical, because BM25 abstains on both questions. Unit tests: 7 volume cases, 7 range cases, 4 schema cases.
+**Rejected:**
+  - An `alt_values` list graded at 1% each (looser, and can't express a band tighter than 1%).
+  - Widening the tolerance for percentage-point differences (D-EVL-9 already rejected an absolute band).
+  - Giving dev-066 a ±500 boe/d band: the user kept 1%.
+**Known limits:** dev-076's note credits a non-abstaining answer that names Chase as outside information, but D-EVL-11 still grades it wrong. dev-059's "slowed by 4.1 points" is still graded positive.
+**Revisit when:** EVL-7's judge grades abstain and text answers, or more questions need an `accept` range (then consider stating the rule in the dataset docstring's checklist).
+
+## Review notes for dev set v1 (resolved 2026-12-24)
+
+Each new question, what it tests, and what was uncertain about its gold when drafted. All gold was written from chunk text; no draft was run through retrieval or the agent. The review outcome follows the table.
 
 | ID | Tests | Uncertain or worth checking |
 | --- | --- | --- |
@@ -228,6 +271,16 @@ Also for review:
 - **Carried over from D-EVL-17:** dev-012 and dev-036 quote the same stock-split sentence with different gold chunks (64 and 98). Unchanged.
 - **New repeated-quote warnings** from `make check-dataset`: dev-067 (×2, chunk 101), dev-069 (chunk 193) and dev-070 (chunks 8 and 69). That makes 12 warnings in all, the 8 from v0 included.
 - **Held-out overlap:** not checked, by rule. The questions most likely to overlap are the peer-metric ones (CET1, comparable sales, production).
+
+Outcome of the hand review:
+- **Kept as drafted:** 25 of 28, including dev-053 (end-date wording), dev-059 ("fell by"), dev-065 (rounded TJX 4%) and the partial-quote cases dev-068 and dev-070.
+- **dev-066: revised.** The answer gives 202 thousand boe/d and 201,800 boe/d, and the question gains the `units-sign` tag. The notes say OXY reports whole Mboe/d, so the true gap is 201.3–202.3 Mboe/d.
+- **dev-067: revised.** AWS growth is now computed from Note 10's dollar row (chunk 108, `AWS 90,757 107,556 128,725`), not taken from the MD&A's rounded 20% (chunk 49). Gold moves from 15.8 to 16.12 pp, and the calc uses four evidence items. Chunk 108 holds both AWS rows; the quote is the products-and-services row.
+- **dev-076: revised.** Confirmed that Goldman named Chase publicly on Jan 7, 2026, outside the 10-K. The answer adds the 24-month transition, and the question gains chunk gold: chunk 6, Item 1, the "another issuer" sentence. Its quote also appears in chunk 156.
+- **Grading notes the grader didn't enforce** (checked with `grade_numeric`):
+  - dev-067: the notes accept 15.8–16.2, but "15.8 percentage points" was graded wrong (1% of 16.12 is 0.16). Fixed by an `accept` range (D-EVL-22).
+  - dev-066: "201.8 Mboe/d" was graded wrong, because "M" in a unit wasn't read as thousands. Fixed (D-EVL-22). dev-066 keeps the 1% band (±2,018 boe/d), by your choice, rather than the notes' ±500.
+  - Still open: dev-076's credit for naming Chase as outside information (D-EVL-11 grades the abstain flag) and dev-059's "slowed by" (D-EVL-9).
 
 ## Review notes for EVL-1 (resolved 2026-12-15)
 

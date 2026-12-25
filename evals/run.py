@@ -125,7 +125,7 @@ def grade(q: Question, text: str, abstained: bool) -> bool | None:
         return False
     if q.answer_type == "numeric":
         assert q.value is not None and q.unit is not None
-        return grade_numeric(text, q.value, q.unit).correct
+        return grade_numeric(text, q.value, q.unit, q.accept).correct
     return None  # text: needs the LLM judge (EVL-7)
 
 

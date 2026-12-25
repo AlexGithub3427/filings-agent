@@ -112,6 +112,38 @@ def test_years_and_dates_are_not_counts() -> None:
     assert [(x.value, x.kind) for x in q] == [(164_000, "number")]
 
 
+@pytest.mark.parametrize(
+    ("answer", "gold", "correct"),
+    [
+        ("Occidental, by 201.8 Mboe/d.", 201_800, True),  # dev-066
+        ("Occidental, by 201.8 MBoed.", 201_800, True),
+        ("Occidental, by 202 thousand boe/d.", 201_800, True),
+        ("Occidental, by 201,800 boe/d.", 201_800, True),
+        ("EOG produced 449.8 MMBoe.", 449_800_000, True),
+        ("Occidental, by 201.8 MMboe/d.", 201_800, False),  # MM is million
+        ("EOG produced 201.8 M barrels.", 201_800, False),  # plain M stays million
+    ],
+)
+def test_oil_and_gas_volume_prefixes(answer: str, gold: float, correct: bool) -> None:
+    assert grade_numeric(answer, gold, "count").correct is correct
+
+
+@pytest.mark.parametrize(
+    ("answer", "correct"),
+    [
+        ("Google Cloud, by about 15.8 percentage points.", True),  # dev-067, MD&A 20%
+        ("Google Cloud, by about 16.1 percentage points.", True),
+        ("Google Cloud, by 16.2 points.", True),
+        ("Google Cloud, by 15.7 percentage points.", False),
+        ("Google Cloud, by 16.3 percentage points.", False),
+        ("AWS, by 16.1 percentage points lower.", True),  # sign follows the number
+        ("Google Cloud fell by 16.1 percentage points.", False),
+    ],
+)
+def test_accept_range_replaces_tolerance(answer: str, correct: bool) -> None:
+    assert grade_numeric(answer, 16.12, "%", (15.8, 16.2)).correct is correct
+
+
 def test_per_share() -> None:
     assert grade_numeric("Diluted EPS was $13.64.", 13.64, "USD/share").correct
     assert not grade_numeric("Diluted EPS was $13.50.", 13.64, "USD/share").correct

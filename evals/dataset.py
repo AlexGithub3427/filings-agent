@@ -8,6 +8,7 @@ One question per line of ``evals/datasets/{split}.jsonl``::
      "answer": "$391.0 billion",          # gold answer as a person would write it
      "value": 391035000000, "unit": "USD",  # numeric only, in base units (not millions)
      "calc": "e0 / e1 * 100",             # optional: recomputes value from evidence values
+     "accept": [lo, hi],                  # optional: graded range, replaces the 1% rule
      "evidence": [
        {"id": "xbrl:AAPL:RevenueFromContractWithCustomerExcludingAssessedTax:2024",
         "value": 391035000000},
@@ -90,6 +91,7 @@ class Question:
     value: float | None = None
     unit: str | None = None
     calc: str | None = None
+    accept: tuple[float, float] | None = None  # graded range in base units (D-EVL-22)
     notes: str = ""
 
 
@@ -97,8 +99,14 @@ def parse_question(row: dict[str, Any]) -> Question:
     """A ``Question`` from one JSONL row; raises ``ValueError`` on a schema error."""
     try:
         evidence = tuple(Evidence(**e) for e in row.get("evidence", []))
+        accept = row.get("accept")
         q = Question(
-            **{**row, "evidence": evidence, "hard": tuple(row.get("hard", []))}
+            **{
+                **row,
+                "evidence": evidence,
+                "hard": tuple(row.get("hard", [])),
+                "accept": tuple(accept) if accept is not None else None,
+            }
         )
     except TypeError as err:  # missing or unknown field
         raise ValueError(f"{row.get('id', '?')}: {err}") from None
@@ -125,6 +133,13 @@ def schema_problems(q: Question) -> list[str]:
         problems.append(f"unit {q.unit!r} not in {sorted(UNITS)}")
     if q.calc is not None and not numeric:
         problems.append("calc is only for numeric answers")
+    if q.accept is not None:
+        if not numeric:
+            problems.append("accept is only for numeric answers")
+        elif len(q.accept) != 2 or not (
+            q.value is not None and q.accept[0] <= q.value <= q.accept[-1]
+        ):
+            problems.append("accept is [lo, hi] and must contain value")
     if (q.answer_type == "abstain") != (q.type in {"unanswerable", "false-premise"}):
         problems.append("abstain answers go with unanswerable/false-premise types")
     if q.answer_type != "abstain" and not q.evidence:

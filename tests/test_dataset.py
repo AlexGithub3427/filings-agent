@@ -70,11 +70,27 @@ def test_valid_row_parses() -> None:
         ({"evidence": [{"id": f"chunk:{ACC}:64"}]}, "needs a quote"),
         ({"evidence": [{"id": "table:x:1", "value": 1}]}, "evidence ID"),
         ({"surprise": 1}, "unexpected keyword"),
+        ({"accept": [1.95, 2.0]}, "must contain value"),
+        ({"accept": [1.9]}, "accept is"),
+        (
+            {
+                "answer_type": "abstain",
+                "type": "unanswerable",
+                "value": None,
+                "unit": None,
+                "accept": [1, 2],
+            },
+            "only for numeric",
+        ),
     ],
 )
 def test_schema_errors(overrides: dict[str, Any], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         parse_question(row(**overrides))
+
+
+def test_accept_parses_as_range() -> None:
+    assert parse_question(row(accept=[1.89, 1.93])).accept == (1.89, 1.93)
 
 
 def test_abstain_needs_no_evidence() -> None:

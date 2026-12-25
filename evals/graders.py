@@ -11,12 +11,16 @@ answer and compares it with the gold value, which the dataset stores in base uni
   points for ``%``; any other number for ``shares`` and ``count`` (years and the
   day in a date are skipped). Answers must lead with the figure they claim.
 - **Units:** scale words and abbreviations (thousand, million, bn, M, ...) are
-  applied, so "$391.0 billion" and "$391,035 million" are the same number.
+  applied, so "$391.0 billion" and "$391,035 million" are the same number. Oil and
+  gas volumes use M for thousand and MM for million ("201.8 Mboe/d", "449.8 MMBoe").
 - **Sign:** a minus sign, accounting parentheses ("$(42,012)") or a direction word
   just before the number ("fell by", "net cash used of", "a loss of") make it
   negative. The sign must match the gold value.
 - **Tolerance:** within 1% of the gold value. A ``%`` answer also passes if the
   gold value rounds to it at the precision it was written ("1.6%" for 1.625).
+- **Accept range:** a question with ``accept: [lo, hi]`` is correct when the number
+  is in that range instead, so its notes can allow a second legitimate derivation
+  (D-EVL-22).
 """
 
 from __future__ import annotations
@@ -53,7 +57,8 @@ _QUANTITY = re.compile(
     (?P<open2>\()?
     (?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d*\.\d+|\d+)(?![\d,]*\d)
     (?P<close>\))?
-    (?:\s*(?P<scale>(?i:thousand|million|billion|trillion)s?|bn|mn|mm|tn|[KMBT])\b)?
+    (?:\s*(?P<scale>(?i:thousand|million|billion|trillion)s?|bn|mn|mm|tn|[KMBT])\b
+      |\s*(?P<vol>MM|M)(?=(?i:boe|bbl|bo\b|bopd|cf)))?
     (?:\s*(?P<pct>%|(?i:percent(?:age\s+points?)?|per\s+cent|pp|pts?|points?)\b)
       |\s*(?P<bps>(?i:basis\s+points?|bps)\b))?
     """,
@@ -107,6 +112,8 @@ def extract_quantities(text: str) -> list[Quantity]:
         value = float(num.replace(",", ""))
         if scale:
             value *= _SCALES[scale.lower().rstrip("s")]
+        elif m["vol"]:
+            value *= 1e6 if m["vol"] == "MM" else 1e3
         if m["bps"]:
             value /= 100
         parens = (m["open"] or m["open2"]) and m["close"]
@@ -122,7 +129,10 @@ def _kind_for(unit: str) -> str:
 
 
 def grade_numeric(
-    answer: str | float, gold_value: float, gold_unit: str
+    answer: str | float,
+    gold_value: float,
+    gold_unit: str,
+    accept: tuple[float, float] | None = None,
 ) -> NumericGrade:
     """Grade ``answer`` (free text, or a number in base units) against the gold."""
     kind = _kind_for(gold_unit)
@@ -133,6 +143,8 @@ def grade_numeric(
         q = next((x for x in extract_quantities(answer) if x.kind == kind), None)
     if q is None:
         return NumericGrade(False, None)
+    if accept is not None:
+        return NumericGrade(accept[0] <= q.value <= accept[1], q.value, q.span)
     error = abs(q.value - gold_value)
     correct = error <= TOLERANCE * abs(gold_value)
     if not correct and q.kind == "%" and q.decimals >= 0:
