@@ -8,7 +8,7 @@
 | EVL-2 · Eval runner | Done (2026-12-15) | `evals/run.py`, `agents/system.py`; 16 tests in `tests/test_run.py`; `make eval-fast` runs the abstain floor (accuracy 0.12, abstention recall 1.0). |
 | EVL-3 · Numeric grader | Done (2026-12-15) | `evals/graders.py`; 32 tests in `tests/test_graders.py`, including all 41 numeric dev gold answers grading correct. Since D-EVL-22: oil and gas volume prefixes and per-question `accept` ranges, 18 more tests. |
 | EVL-4 · Retrieval metrics | Done (2026-12-16) | `recall_at_k`, `reciprocal_rank`, `writes_value` and `bears` in `evals/graders.py`, `retrieval_metrics` in `evals/run.py`, `repeated_quotes` in `evals/dataset.py`; 15 new tests. BM25 on dev: chunk recall@10 0.65, MRR 0.354 (20 questions); answer-bearing recall@10 0.71 on chunk gold, 0.58 on XBRL gold (29 questions). |
-| Dev set v1 (extends EVL-1) | Done (2026-12-24), after hand review | 28 questions appended as dev-051 to dev-078 (D-EVL-19, D-EVL-21); `make check-dataset`, `make test` and `make lint` pass. BM25 reference run `20261225T064243Z_rag-bm25_1ca45ca`: accuracy 0.530, chunk answer-bearing recall@10 0.569 (46 questions). |
+| Dev set v1 (extends EVL-1) | Done (2026-12-24), after hand review | 28 questions appended as dev-051 to dev-078 (D-EVL-19, D-EVL-21); `make check-dataset`, `make test` and `make lint` pass. BM25 reference run `20261225T065730Z_rag-bm25_53cbe09`: accuracy 0.530, chunk answer-bearing recall@10 0.569 (46 questions). |
 | EVL-5 – EVL-10 | Not started | |
 
 Since ING-6, `run.json` records the index build ID (D-ING-14) rather than the chunk-set hash (D-EVL-13), plus an `index` block holding its spec.
@@ -194,7 +194,7 @@ _2026-12-24 · EVL-1 (v1), RET-2 to RET-4 · accepted · supersedes D-EVL-20_
 
 **Decision:** D-EVL-20 stands with three revisions from the hand review: dev-066, dev-067 and dev-076 (see the review outcome below). dev-076 gains chunk gold, so 46 of 78 questions have chunk gold (v0 20, new 26). dev-066 gains `units-sign`, so v1 has 14 `units-sign` questions; the new questions add 7, not D-EVL-20's 6. Abstention is unchanged at 11 of 78 (14.1%). v0's 50 lines are untouched, so D-EVL-19's subset rule holds.
 **Why:** The review confirmed the drafts' gold and fixed the three questions whose gold or grading was uncertain. dev-076's evidence sentence lets retrieval be scored on an abstain question whose trap is a passage, not a missing fact.
-**Eval:** BM25 baseline, `configs/baseline.yaml`, run `20261225T064243Z_rag-bm25_1ca45ca`. It was rerun after D-EVL-22, and the result is identical to `20261225T063706Z`. The ING-4 reference is `20261218T102836Z_rag-bm25_dc410e5` (v0 only).
+**Eval:** BM25 baseline, `configs/baseline.yaml`, reference run `20261225T065730Z_rag-bm25_53cbe09`: clean at commit `53cbe09`, with Langfuse traces. Its metrics are identical to the earlier runs on uncommitted changes, `20261225T063706Z` (before D-EVL-22) and `20261225T064243Z` (after). The ING-4 reference is `20261218T102836Z_rag-bm25_dc410e5` (v0 only).
 
 | Metric | ING-4 run (v0, 50) | v1 run (78) | v1 run, v0 subset | v1 run, new 28 |
 | --- | --- | --- | --- | --- |
@@ -211,8 +211,7 @@ _2026-12-24 · EVL-1 (v1), RET-2 to RET-4 · accepted · supersedes D-EVL-20_
 - **On v0, retrieval is identical to the ING-4 run** for all 50 questions: the same top 10 IDs, in order. Only dev-019 changed result (wrong to right). That change is model sampling: the LLM cache was not carried over (see below), and 49 of 50 answers came back worded differently from the same retrieval.
 - **By tag (v1):** lookup 0.82, mixed 0.70, restatement 0.67, confusable-metric 0.64, fiscal-year 0.50, units-sign 0.29, cross-year 0.20. Text questions stay ungraded (D-EVL-11).
 - **Reproducibility:** this run was on a second machine. The corpus was re-ingested there from EDGAR into a folder outside iCloud, because the repo is under iCloud-synced Documents. The rebuild matches ING-4: 120 filings, the same accessions, 23,600 chunks, 21,930 (93%) within 400–800 tokens, and Items found in 120/120. Every gold quote is in its gold chunk. But the chunk-set hash differs (`8f4941296734`, against ING-4's `61fb3d861e04`), so the BM25 build ID is `bm25-467cbbfd146b`, not `bm25-67ee72f38cd9`, and the run carries a manifest warning. Some chunk file's bytes differ. Per-file SHA-256s are saved as `chunk_hashes_laptop.txt` in that machine's `DATA_DIR`. The dense index was not rebuilt.
-- **Both runs are marked dirty:** the dataset and grader changes were uncommitted. The dataset is pinned by `dataset_sha256` in `run.json`.
-- **Tracing:** Langfuse returned 401 on that machine, so neither run has traces.
+- **The two earlier runs are marked dirty** (the dataset and grader changes were uncommitted) and have no traces, because Langfuse returned 401 until that machine's `LANGFUSE_BASE_URL` pointed at the US region. The reference run has neither problem.
 
 **Rejected:** Waiting for the original machine to run the reference (it blocks v1 for no gain, since v0 retrieval matches exactly).
 **Revisit when:** the per-file chunk hashes are compared on the original machine (record the cause in `ingestion.md`), or dense or later retrieval stages need a v1 reference.
