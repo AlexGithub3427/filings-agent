@@ -51,7 +51,7 @@ flowchart LR
 
 ## Evaluation
 
-About 200 questions, split into a dev set (78 questions in v1, `docs/decisions/evaluation.md` D-EVL-20) and a 140-question held-out test set.
+About 200 questions, split into a dev set (78 questions in v1, `docs/decisions/evaluation.md` D-EVL-21) and a 140-question held-out test set.
 
 | Type | Share | Graded by |
 | --- | --- | --- |

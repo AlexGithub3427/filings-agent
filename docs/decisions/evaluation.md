@@ -306,7 +306,7 @@ Each new question, what it tests, and what was uncertain about its gold when dra
 
 Also for review:
 - **Carried over from D-EVL-17:** dev-012 and dev-036 quote the same stock-split sentence with different gold chunks (64 and 98). Unchanged.
-- **New repeated-quote warnings** from `make check-dataset`: dev-067 (×2, chunk 101), dev-069 (chunk 193) and dev-070 (chunks 8 and 69). That makes 12 warnings in all, the 8 from v0 included.
+- **New repeated-quote warnings** from `make check-dataset`: dev-067 (×2, chunk 101), dev-069 (chunk 193) and dev-070 (chunks 8 and 69). That made 12 warnings in all, the 8 from v0 included; the review added a 13th, dev-076 (chunk 156).
 - **Held-out overlap:** not checked, by rule. The questions most likely to overlap are the peer-metric ones (CET1, comparable sales, production).
 
 Outcome of the hand review:
