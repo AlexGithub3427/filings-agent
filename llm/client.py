@@ -129,7 +129,7 @@ class LLMClient:
         if self._embed_sdk is None:
             if not os.environ.get("VOYAGE_API_KEY"):
                 raise FatalLLMError("no Voyage credentials: set VOYAGE_API_KEY in .env")
-            self._embed_sdk = voyageai.Client(
+            self._embed_sdk = voyageai.Client(  # type: ignore[attr-defined]
                 max_retries=MAX_RETRIES, timeout=TIMEOUT_S
             )
         return self._embed_sdk

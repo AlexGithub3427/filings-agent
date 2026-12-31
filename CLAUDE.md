@@ -11,7 +11,7 @@ See `README.md` for the architecture and `FEATURES.md` for the feature checklist
 ## Core principles
 
 1. **Simplest thing first.** Default to the single agent. Never add an agent role (planner, workers, verifier, router) unless an experiment justifies it, and every role must be switchable off in config.
-2. **Evals gate everything.** After any change to `retrieval/`, `agents/`, `llm/prompts/` or `ingest/`, run `make eval-fast` and report the before/after numbers in your summary.
+2. **Evals gate everything.** After any change to `retrieval/`, `agents/`, `llm/prompts/` or `ingest/` that can affect behavior (not comment-only or formatting edits), run `make eval-fast` and report the before/after numbers in your summary.
 3. **No arithmetic in the model.** All calculations go through the Python calculator tool.
 4. **Cite or abstain.** Every factual claim in an answer carries evidence IDs. If the evidence isn't found, the system abstains.
 5. **Results over infrastructure.** Don't build dashboards, custom front ends or deploy tooling unless the current `FEATURES.md` item asks for it.
@@ -35,7 +35,7 @@ make lint                     # ruff check + ruff format --check + mypy
 make ingest                   # fetch + parse filings into data/
 make index                    # build BM25, vector, DuckDB indexes
 make eval-fast                # dev set, default config
-make eval-fast CONFIG=configs/ablations/no_reranker.yaml
+make eval-fast CONFIG=configs/ablations/dense.yaml
 make eval-test                # held-out set: only when the user asks
 make serve                    # FastAPI + Streamlit locally
 ```
@@ -52,7 +52,7 @@ make serve                    # FastAPI + Streamlit locally
 
 ## Domain gotchas
 
-- Fiscal years differ by company. Always resolve "2023" through `retrieval/periods.py`.
+- Fiscal years differ by company, so never assume "2023" means the calendar year. RET-7 will add `retrieval/periods.py`; once it exists, resolve every calendar reference through it.
 - Filing tables state their units ("in millions", "in thousands"), and parentheses mean negative. Normalize at ingestion.
 - Easy-to-confuse metric pairs: operating vs net income, total vs segment revenue, GAAP vs non-GAAP, basic vs diluted EPS.
 - Later 10-Ks can restate earlier years. Store the filing year with every value.
@@ -78,11 +78,10 @@ Guidelines to reduce common LLM coding mistakes. Where they overlap with the pro
 **Don't assume. Don't hide confusion. Surface tradeoffs.**
 
 Before implementing:
-- State your assumptions explicitly. If uncertain, ask.
-- If multiple interpretations exist, present them - don't pick silently.
+- State your assumptions explicitly.
+- If multiple interpretations would change what gets built, present them and ask - don't pick silently.
 - If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
-- Ask before starting when the acceptance criteria are ambiguous, or the choice is hard to undo (schemas, evidence ID formats, eval dataset format, new dependencies).
+- Ask before starting when the answer would change what gets built, the acceptance criteria are ambiguous, or the choice is hard to undo (schemas, evidence ID formats, eval dataset format, new dependencies).
 - For small, reversible choices, pick one, state the assumption in your summary, and continue.
 
 ### 2. Simplicity first
